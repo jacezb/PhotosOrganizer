@@ -1,0 +1,28 @@
+# User Guide
+
+PhotosOrganizer is a local web application that scans your photo and video folders, finds duplicates, determines dates and places, lets you search by description, and copies everything cleanly into a semantic folder tree. **Your original files are never modified, moved, or deleted.**
+
+## 1. Starting the app
+
+- **Production mode (single command):**
+  1. Run `./scripts/build.ps1` once to build the web UI.
+  2. Run `uv run --directory backend photos-organizer` and open `http://127.0.0.1:8765`.
+- **Development mode:** run `./scripts/dev.ps1` and open `http://localhost:5173`.
+
+## 2. Step-by-step workflow
+
+1. **Sources:** Add one or more folders containing photos/videos (JPEG, PNG, HEIC, RAW incl. PEF/DNG/CR2/NEF/ARW, MP4/MOV). Click **Scan all folders**.
+   - At the end of every scan, an **originals inventory** (`originals_inventory.csv`) and a PowerShell backup script (`move_originals_to_backup.ps1`) are generated. Download them from the **Library** page.
+2. **Duplicates:** Open **Duplicates** and click **Find duplicates**.
+   - Review groups side-by-side (`←`/`→` to pick, `Enter` to confirm, `S` to skip).
+   - Click **Keep & remember as rule…** to save your criteria (e.g. highest resolution → preferred format → has GPS) and auto-resolve matching pending groups.
+   - Download the duplicates report in **CSV**, **XLSX**, or **HTML**.
+3. **Events & Locations:** Open **Events** and click **Group events & geocode**.
+   - GPS-tagged photos are reverse-geocoded offline into English country, region, and city names, and propagated to nearby untagged photos in the same event.
+   - View geotagged photos on the **Map** page.
+   - For groups without GPS, configure your LLM provider (Gemini, OpenAI, or local Ollama) and API key in **Settings**, then click **Ask AI** on the **Events** page. Only 1–3 representative photos per group are sent (downscaled, EXIF stripped).
+   - You can manually edit any group's location, split a group, or click **Ask AI again**.
+4. **Search:** Open **Search**, click **Build / refresh search index**, and query by description, landmark, country, or media type.
+5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{year}/{month:02}/{country|"Unknown location"}/{city|region|natural_area|"Other"}{" - " + landmark?}/{format}`), click **Preview folder tree**, and then **Copy files to target**.
+   - A `manifest.csv` mapping every original path to its verified copy is written in the target folder.
+   - After verifying the organized output, you can optionally run `move_originals_to_backup.ps1 -DryRun` to preview moving originals into a single backup directory.

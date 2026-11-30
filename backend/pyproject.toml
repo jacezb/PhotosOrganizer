@@ -1,0 +1,69 @@
+[project]
+name = "photos-organizer"
+version = "0.1.0"
+description = "Organize photo and video collections: duplicates, locations, semantic search"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "sqlalchemy>=2.0",
+    "alembic>=1.13",
+    "sqlite-vec>=0.1.6",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "keyring>=25",
+    "httpx>=0.27",
+    "pillow>=10.4",
+    "pillow-heif>=0.18",
+    "numpy>=1.26",
+    "imagehash>=4.3",
+    "rawpy>=0.22",
+    "opencv-python-headless>=4.10",
+    "reverse-geocoder>=1.5.1",
+    "pycountry>=24.6",
+    "openpyxl>=3.1",
+    "tenacity>=9.0",
+]
+
+[project.scripts]
+photos-organizer = "photos_organizer.main:run"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "mkdocs-material>=9.5",
+    "piexif>=1.1.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["photos_organizer"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]  # line length is handled by `ruff format`
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["sqlite_vec", "openpyxl", "reverse_geocoder", "pycountry", "rawpy", "sentence_transformers"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

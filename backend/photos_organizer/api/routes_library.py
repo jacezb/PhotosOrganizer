@@ -1,0 +1,128 @@
+"""Library browsing: assets, thumbnails, statistics, reports."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, PlainTextResponse
+from sqlalchemy import func
+from sqlalchemy.orm import Session, sessionmaker
+
+from photos_organizer.config import Settings
+from photos_organizer.db.models import Asset, DupGroup, EventGroup, File
+from photos_organizer.jobs.pipeline import inventory_path
+from photos_organizer.reports.originals import write_inventory, write_move_script
+from photos_organizer.scanning.images import make_thumbnail
+
+router = APIRouter(prefix="/api", tags=["library"])
+
+
+def _sf(request: Request) -> sessionmaker[Session]:
+    sf: sessionmaker[Session] = request.app.state.session_factory
+    return sf
+
+
+def _settings(request: Request) -> Settings:
+    s: Settings = request.app.state.settings
+    return s
+
+
+def asset_dict(a: Asset, files: list[File]) -> dict[str, object]:
+    return {
+        "id": a.id,
+        "taken_at": a.taken_at.isoformat() if a.taken_at else None,
+        "date_source": a.date_source,
+        "media_kind": a.media_kind,
+        "lat": a.lat,
+        "lon": a.lon,
+        "loc_source": a.loc_source,
+        "country": a.country,
+        "region": a.region,
+        "city": a.city,
+        "place": a.place,
+        "width": a.width,
+        "height": a.height,
+        "camera": a.camera,
+        "dup_group_id": a.dup_group_id,
+        "event_group_id": a.event_group_id,
+        "files": [{"path": f.path, "size": f.size, "kind": f.kind} for f in files],
+    }
+
+
+@router.get("/stats")
+def stats(request: Request) -> dict[str, int]:
+    with _sf(request)() as s:
+        return {
+            "files": s.query(func.count(File.id)).scalar() or 0,
+            "assets": s.query(func.count(Asset.id)).scalar() or 0,
+            "with_gps": s.query(func.count(Asset.id)).filter(Asset.lat.isnot(None)).scalar() or 0,
+            "no_location": s.query(func.count(Asset.id)).filter(Asset.loc_source.is_(None)).scalar()
+            or 0,
+            "duplicate_groups": s.query(func.count(DupGroup.id)).scalar() or 0,
+            "pending_duplicate_groups": s.query(func.count(DupGroup.id))
+            .filter(DupGroup.status == "pending")
+            .scalar()
+            or 0,
+            "event_groups": s.query(func.count(EventGroup.id)).scalar() or 0,
+        }
+
+
+@router.get("/assets")
+def list_assets(
+    request: Request, offset: int = 0, limit: int = 60, has_location: bool | None = None
+) -> dict[str, object]:
+    limit = max(1, min(limit, 500))
+    with _sf(request)() as s:
+        q = s.query(Asset)
+        if has_location is True:
+            q = q.filter(Asset.loc_source.isnot(None))
+        elif has_location is False:
+            q = q.filter(Asset.loc_source.is_(None))
+        total = q.count()
+        rows = q.order_by(Asset.taken_at, Asset.id).offset(offset).limit(limit).all()
+        ids = [a.id for a in rows]
+        files: dict[int, list[File]] = {i: [] for i in ids}
+        for f in s.query(File).filter(File.asset_id.in_(ids)):
+            files[f.asset_id or 0].append(f)
+        return {"total": total, "items": [asset_dict(a, files[a.id]) for a in rows]}
+
+
+@router.get("/thumbs/{asset_id}")
+def thumb(asset_id: int, request: Request) -> FileResponse:
+    settings = _settings(request)
+    with _sf(request)() as s:
+        a = s.get(Asset, asset_id)
+        if a is None:
+            raise HTTPException(404, "No such asset")
+        files = s.query(File).filter(File.asset_id == asset_id, File.kind != "sidecar").all()
+        files.sort(key=lambda f: {"photo": 0, "raw": 1, "video": 2}[f.kind])  # cheapest first
+        candidates = [(f.path, f.kind) for f in files]
+    dest = settings.data_dir / "thumbs" / f"{asset_id}.jpg"
+    for path, kind in candidates:
+        try:
+            make_thumbnail(path, kind, dest, settings.thumbnail_size)
+            return FileResponse(dest, media_type="image/jpeg")
+        except Exception:  # noqa: BLE001 - try next member of the bundle
+            continue
+    raise HTTPException(404, "No thumbnail available")
+
+
+@router.get("/reports/originals.csv")
+def originals_csv(request: Request) -> FileResponse:
+    settings = _settings(request)
+    dest = inventory_path(settings)
+    write_inventory(_sf(request), dest)
+    return FileResponse(dest, media_type="text/csv", filename="originals_inventory.csv")
+
+
+@router.get("/reports/originals-move-script.ps1")
+def originals_script(request: Request) -> PlainTextResponse:
+    settings = _settings(request)
+    inv = inventory_path(settings)
+    write_inventory(_sf(request), inv)
+    script = write_move_script(Path(inv).with_name("move_originals_to_backup.ps1"), inv)
+    return PlainTextResponse(
+        script.read_text(encoding="utf-8-sig"),
+        headers={"Content-Disposition": 'attachment; filename="move_originals_to_backup.ps1"'},
+    )

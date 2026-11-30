@@ -1,0 +1,249 @@
+export interface Source {
+  id: number;
+  path: string;
+}
+
+export interface Job {
+  id: number;
+  kind: string;
+  status: string;
+  done: number;
+  total: number;
+  current: string | null;
+  error: string | null;
+}
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+  });
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      detail = (await res.json()).detail ?? detail;
+    } catch {
+      /* not JSON */
+    }
+    throw new Error(detail);
+  }
+  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+}
+
+export interface Asset {
+  id: number;
+  taken_at: string | null;
+  date_source: string | null;
+  media_kind: string;
+  lat: number | null;
+  lon: number | null;
+  loc_source: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  place: string | null;
+  width: number | null;
+  height: number | null;
+  camera: string | null;
+  dup_group_id: number | null;
+  event_group_id: number | null;
+  files: { path: string; size: number; kind: string }[];
+}
+
+export interface SearchHit {
+  asset_id: number;
+  score: number;
+  taken_at: string | null;
+  media_kind: string;
+  country: string | null;
+  city: string | null;
+  place: string | null;
+  description: string;
+}
+
+export interface OrganizePreview {
+  target_dir: string;
+  folder_template: string;
+  format_is_last: boolean;
+  file_count: number;
+  excluded_duplicates: number;
+  total_bytes: number;
+  free_bytes: number | null;
+  enough_space: boolean;
+  folders: { folder: string; count: number }[];
+}
+
+export type Stats = Record<string, number>;
+
+export interface DupGroup {
+  id: number;
+  kind: "exact" | "resized" | "similar";
+  status: "pending" | "auto" | "manual";
+  kept_asset_id: number | null;
+  suggested_asset_id: number | null;
+  rule_id: number | null;
+  members: Asset[];
+}
+
+export interface DupRule {
+  id: number;
+  name: string;
+  applies_to: string[];
+  criteria: string[];
+  auto_apply: boolean;
+}
+
+export interface LocationInfo {
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  place: string | null;
+}
+
+export interface EventSummary {
+  id: number;
+  start: string | null;
+  end: string | null;
+  status: string;
+  location: LocationInfo | null;
+  count: number;
+  cover_asset_ids: number[];
+  loc_sources: string[];
+}
+
+export interface EventDetail {
+  id: number;
+  start: string | null;
+  end: string | null;
+  status: string;
+  location: LocationInfo | null;
+  members: Asset[];
+}
+
+export interface MapPoint {
+  id: number;
+  lat: number;
+  lon: number;
+  city: string | null;
+  country: string | null;
+  place: string | null;
+  taken_at: string | null;
+}
+
+export const api = {
+  listSources: () => request<Source[]>("/api/sources"),
+  addSource: (path: string) =>
+    request<Source>("/api/sources", { method: "POST", body: JSON.stringify({ path }) }),
+  removeSource: (id: number) => request<void>(`/api/sources/${id}`, { method: "DELETE" }),
+  listJobs: () => request<{ kinds: string[]; jobs: Job[] }>("/api/jobs"),
+  startJob: (kind: string) =>
+    request<{ id: number }>("/api/jobs", { method: "POST", body: JSON.stringify({ kind }) }),
+  jobAction: (id: number, action: "pause" | "resume" | "cancel") =>
+    request<{ status: string }>(`/api/jobs/${id}/${action}`, { method: "POST" }),
+  stats: () => request<Stats>("/api/stats"),
+  assets: (offset: number, limit = 60) =>
+    request<{ total: number; items: Asset[] }>(`/api/assets?offset=${offset}&limit=${limit}`),
+  listDuplicates: (params?: { status?: string; kind?: string; offset?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.kind) q.set("kind", params.kind);
+    if (params?.offset !== undefined) q.set("offset", String(params.offset));
+    if (params?.limit !== undefined) q.set("limit", String(params.limit));
+    return request<{ total: number; items: DupGroup[] }>(`/api/duplicates?${q.toString()}`);
+  },
+  resolveDuplicate: (
+    groupId: number,
+    kept_asset_id: number,
+    remember_rule?: {
+      name: string;
+      applies_to: string[];
+      criteria: string[];
+      auto_apply: boolean;
+    },
+  ) =>
+    request<{ status: string; rule_id: number | null; auto_resolved: number }>(
+      `/api/duplicates/${groupId}/resolve`,
+      { method: "POST", body: JSON.stringify({ kept_asset_id, remember_rule }) },
+    ),
+  undoDuplicate: (groupId: number) =>
+    request<{ status: string }>(`/api/duplicates/${groupId}/undo`, { method: "POST" }),
+  listRules: () => request<DupRule[]>("/api/rules"),
+  deleteRule: (id: number) => request<void>(`/api/rules/${id}`, { method: "DELETE" }),
+  applyRules: () => request<{ resolved: number }>("/api/rules/apply", { method: "POST" }),
+  listEvents: (params?: { status?: string; offset?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.status) q.set("status", params.status);
+    if (params?.offset !== undefined) q.set("offset", String(params.offset));
+    if (params?.limit !== undefined) q.set("limit", String(params.limit));
+    return request<{ total: number; items: EventSummary[] }>(`/api/events?${q.toString()}`);
+  },
+  getEvent: (id: number) => request<EventDetail>(`/api/events/${id}`),
+  updateEventLocation: (id: number, loc: LocationInfo) =>
+    request<{ status: string; location: LocationInfo }>(`/api/events/${id}/location`, {
+      method: "PATCH",
+      body: JSON.stringify(loc),
+    }),
+  splitEvent: (id: number, asset_ids: number[]) =>
+    request<{ new_group_id: number }>(`/api/events/${id}/split`, {
+      method: "POST",
+      body: JSON.stringify({ asset_ids }),
+    }),
+  mergeEvents: (id: number, target_group_id: number) =>
+    request<{ merged_into: number }>(`/api/events/${id}/merge`, {
+      method: "POST",
+      body: JSON.stringify({ target_group_id }),
+    }),
+  mapPoints: () => request<MapPoint[]>("/api/map"),
+  llmEstimate: () =>
+    request<{
+      pending_groups: number;
+      requests_planned: number;
+      max_requests_per_run: number;
+      provider: string;
+      model: string;
+    }>("/api/llm/estimate"),
+  reaskEvent: (id: number, numReps = 3) =>
+    request<{ guess: Record<string, unknown>; used_cache: boolean }>(
+      `/api/events/${id}/reask?num_reps=${numReps}`,
+      { method: "POST" },
+    ),
+  getSettings: () =>
+    request<{
+      target_dir: string | null;
+      folder_template: string;
+      format_map: Record<string, string>;
+      nominatim_enabled: boolean;
+      embedding_model: string;
+      llm: {
+        provider: string;
+        model: string;
+        max_requests_per_run: number;
+        min_confidence: number;
+        representatives_per_group: number;
+      };
+      keys_configured: { gemini: boolean; openai: boolean };
+    }>("/api/settings"),
+  updateSettings: (body: Record<string, unknown>) =>
+    request("/api/settings", { method: "PATCH", body: JSON.stringify(body) }),
+  saveApiKey: (provider: "gemini" | "openai", api_key: string) =>
+    request<{ saved: boolean }>("/api/settings/api-key", {
+      method: "POST",
+      body: JSON.stringify({ provider, api_key }),
+    }),
+  search: (params: { q: string; country?: string; media_kind?: string }) => {
+    const qs = new URLSearchParams({ q: params.q });
+    if (params.country) qs.set("country", params.country);
+    if (params.media_kind) qs.set("media_kind", params.media_kind);
+    return request<{ total: number; items: SearchHit[] }>(`/api/search?${qs.toString()}`);
+  },
+  previewOrganize: (body?: {
+    target_dir?: string;
+    folder_template?: string;
+    exclude_similar?: boolean;
+  }) =>
+    request<OrganizePreview>("/api/organize/preview", {
+      method: "POST",
+      body: JSON.stringify(body ?? {}),
+    }),
+  executeOrganize: () => request<{ id: number }>("/api/organize/execute", { method: "POST" }),
+};

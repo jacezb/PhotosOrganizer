@@ -1,0 +1,90 @@
+"""Application settings (pydantic-settings). API keys live in the OS keyring, never here."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+import keyring
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+KEYRING_SERVICE = "photos-organizer"
+
+DEFAULT_TEMPLATE = (
+    '{year}/{month:02}/{country|"Unknown location"}/'
+    '{city|region|natural_area|"Other"}{" - " + landmark?}/{format}'
+)
+
+DEFAULT_FORMAT_MAP: dict[str, str] = {
+    "jpeg": "JPG",
+    "jpg": "JPG",
+    "jpe": "JPG",
+    "heif": "HEIC",
+    "tif": "TIFF",
+}
+
+
+class GroupingSettings(BaseModel):
+    max_gap_hours: float = Field(3.0, description="New event group when the time gap exceeds this.")
+    camera_gap_minutes: float = Field(
+        30.0, description="Split when the camera changes and the gap exceeds this."
+    )
+    gps_split_km: float = Field(50.0, description="Split a group at GPS jumps larger than this.")
+    propagation_window_hours: float = Field(
+        2.0, description="Max time distance for copying GPS to untagged photos."
+    )
+
+
+class DedupSettings(BaseModel):
+    duplicate_max_distance: int = Field(6, description="Max pHash Hamming distance for duplicates.")
+    similar_max_distance: int = Field(12, description="Max pHash Hamming distance for 'similar'.")
+    aspect_tolerance: float = Field(0.02, description="Aspect ratio tolerance (rejects crops).")
+
+
+class LlmSettings(BaseModel):
+    provider: Literal["gemini", "openai", "ollama", "mock"] = Field(
+        "gemini", description="Vision provider used for GPS-less groups."
+    )
+    model: str = Field("gemini-2.5-flash", description="Model name for the provider.")
+    max_requests_per_run: int = Field(500, description="Hard limit of LLM requests per run.")
+    min_confidence: float = Field(0.5, description="Below this the group is flagged for review.")
+    representatives_per_group: int = Field(3, ge=1, le=3, description="Photos sent per group.")
+    image_max_px: int = Field(1024, description="Longest edge of images sent to the LLM.")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="PHOTOS_ORGANIZER_", env_nested_delimiter="__")
+
+    data_dir: Path = Field(
+        Path.home() / ".photos_organizer", description="Where the DB and thumbnails are stored."
+    )
+    host: str = Field("127.0.0.1", description="Server bind address.")
+    port: int = Field(8765, description="Server port.")
+    target_dir: Path | None = Field(None, description="Root folder of the new structure.")
+    folder_template: str = Field(DEFAULT_TEMPLATE, description="Target folder template.")
+    format_map: dict[str, str] = Field(
+        default_factory=lambda: dict(DEFAULT_FORMAT_MAP),
+        description="Extension (lower case) to {format} folder name; others upper-cased.",
+    )
+    grouping: GroupingSettings = GroupingSettings()
+    dedup: DedupSettings = DedupSettings()
+    llm: LlmSettings = LlmSettings()
+    embedding_model: str = Field("BAAI/bge-m3", description="Sentence-transformer model.")
+    nominatim_enabled: bool = Field(False, description="Use Nominatim for district/landmark.")
+    exiftool_path: Path | None = Field(
+        None, description="Path to exiftool(.exe). Auto-detected when empty."
+    )
+    thumbnail_size: int = Field(320, description="Thumbnail longest edge in pixels.")
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "photos.db"
+
+
+def get_api_key(provider: str) -> str | None:
+    return keyring.get_password(KEYRING_SERVICE, provider)
+
+
+def set_api_key(provider: str, key: str) -> None:
+    keyring.set_password(KEYRING_SERVICE, provider, key)

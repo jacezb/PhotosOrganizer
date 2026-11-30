@@ -1,0 +1,182 @@
+"""Gemini, OpenAI, and Ollama vision providers using httpx + structured JSON output."""
+
+from __future__ import annotations
+
+import base64
+import json
+
+import httpx
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+
+from photos_organizer.config import Settings, get_api_key
+from photos_organizer.llm.base import (
+    LocationGuess,
+    MockVisionProvider,
+    VisionProvider,
+    build_prompt,
+)
+
+
+class ProviderError(RuntimeError):
+    pass
+
+
+class GeminiProvider:
+    name = "gemini"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gemini-2.5-flash",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._key = api_key
+        self.model = model
+        self._transport = transport
+
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=1, max=8),
+        retry=retry_if_exception_type(httpx.TransportError),
+        reraise=True,
+    )
+    async def describe_location(
+        self, images: list[bytes], hints: dict[str, object]
+    ) -> LocationGuess:
+        parts: list[dict[str, object]] = [{"text": build_prompt(hints)}]
+        for img in images:
+            parts.append(
+                {
+                    "inline_data": {
+                        "mime_type": "image/jpeg",
+                        "data": base64.b64encode(img).decode("ascii"),
+                    }
+                }
+            )
+        schema = LocationGuess.model_json_schema()
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model}:generateContent?key={self._key}"
+        )
+        body = {
+            "contents": [{"parts": parts}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": schema,
+            },
+        }
+        async with httpx.AsyncClient(timeout=60.0, transport=self._transport) as c:
+            r = await c.post(url, json=body)
+        if r.status_code >= 400:
+            raise ProviderError(f"Gemini error {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        text = data["candidates"][0]["content"]["parts"][0]["text"]
+        return LocationGuess.model_validate_json(text)
+
+
+class OpenAIProvider:
+    name = "openai"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "gpt-4o-mini",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._key = api_key
+        self.model = model
+        self._transport = transport
+
+    @retry(
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(multiplier=1, min=1, max=8),
+        retry=retry_if_exception_type(httpx.TransportError),
+        reraise=True,
+    )
+    async def describe_location(
+        self, images: list[bytes], hints: dict[str, object]
+    ) -> LocationGuess:
+        content: list[dict[str, object]] = [{"type": "text", "text": build_prompt(hints)}]
+        for img in images:
+            b64 = base64.b64encode(img).decode("ascii")
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/jpeg;base64,{b64}", "detail": "low"},
+                }
+            )
+        body = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": content}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "location_guess",
+                    "schema": LocationGuess.model_json_schema(),
+                },
+            },
+        }
+        async with httpx.AsyncClient(timeout=60.0, transport=self._transport) as c:
+            r = await c.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={"Authorization": f"Bearer {self._key}"},
+                json=body,
+            )
+        if r.status_code >= 400:
+            raise ProviderError(f"OpenAI error {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        text = data["choices"][0]["message"]["content"]
+        return LocationGuess.model_validate_json(text)
+
+
+class OllamaProvider:
+    name = "ollama"
+
+    def __init__(
+        self,
+        model: str = "qwen2.5vl",
+        base_url: str = "http://127.0.0.1:11434",
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self.model = model
+        self._base = base_url.rstrip("/")
+        self._transport = transport
+
+    async def describe_location(
+        self, images: list[bytes], hints: dict[str, object]
+    ) -> LocationGuess:
+        body = {
+            "model": self.model,
+            "stream": False,
+            "format": LocationGuess.model_json_schema(),
+            "messages": [
+                {
+                    "role": "user",
+                    "content": build_prompt(hints),
+                    "images": [base64.b64encode(img).decode("ascii") for img in images],
+                }
+            ],
+        }
+        async with httpx.AsyncClient(timeout=120.0, transport=self._transport) as c:
+            r = await c.post(f"{self._base}/api/chat", json=body)
+        if r.status_code >= 400:
+            raise ProviderError(f"Ollama error {r.status_code}: {r.text[:300]}")
+        data = r.json()
+        raw = data["message"]["content"]
+        if isinstance(raw, dict):
+            return LocationGuess.model_validate(raw)
+        return LocationGuess.model_validate(json.loads(raw))
+
+
+def make_provider(settings: Settings) -> VisionProvider:
+    p = settings.llm.provider
+    if p == "mock":
+        return MockVisionProvider()
+    if p == "ollama":
+        return OllamaProvider(model=settings.llm.model)
+    key = get_api_key(p) or ""
+    if not key:
+        raise ProviderError(f"No API key configured in keyring for provider '{p}'")
+    if p == "gemini":
+        return GeminiProvider(api_key=key, model=settings.llm.model)
+    return OpenAIProvider(api_key=key, model=settings.llm.model)

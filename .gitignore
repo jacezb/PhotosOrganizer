@@ -1,0 +1,9 @@
+site/
+.venv/
+__pycache__/
+node_modules/
+*.db
+*.db-wal
+*.db-shm
+.env
+tools/

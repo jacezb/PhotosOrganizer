@@ -1,0 +1,38 @@
+site_name: PhotosOrganizer
+docs_dir: docs
+theme:
+  name: material
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+nav:
+  - Home: index.md
+  - User guide: user-guide/index.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Data model: architecture/data-model.md
+      - Jobs and API: architecture/jobs-and-api.md
+      - Scanning and metadata: architecture/pipeline/scanning.md
+      - Duplicate detection: architecture/pipeline/dedup.md
+      - Geocoding and events: architecture/pipeline/geo-events.md
+      - Vision LLM analysis: architecture/pipeline/llm.md
+      - Semantic search: architecture/pipeline/search.md
+      - Organizing and copying: architecture/pipeline/organize.md
+  - Reference:
+      - Configuration: reference/configuration.md
+      - Folder template: reference/template-tokens.md
+  - Decisions:
+      - adr/0001-sqlite-sqlite-vec.md
+      - adr/0002-exiftool-and-perceptual-hashing.md
+      - adr/0003-event-grouping-selective-llm.md
+      - adr/0004-format-subfolder-last-level.md
+  - Development: development.md
+  - Agent docs:
+      - Implementation plan: agent/IMPLEMENTATION_PLAN.md
+      - Progress: agent/PROGRESS.md
+      - Context: agent/CONTEXT.md

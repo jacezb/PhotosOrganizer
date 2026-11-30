@@ -1,0 +1,150 @@
+"""Copy planner: maps kept assets to target paths, excludes non-kept duplicates, checks space."""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import dataclass
+from pathlib import Path
+
+from sqlalchemy.orm import Session, sessionmaker
+
+from photos_organizer.config import Settings
+from photos_organizer.db.models import Asset, DupGroup, EventGroup, File
+from photos_organizer.organize.sanitize import (
+    resolve_collision,
+    sanitize_filename,
+    sanitize_segment,
+)
+from photos_organizer.organize.template import asset_tokens, render_template
+from photos_organizer.scanning.fs import ext_of
+
+
+@dataclass
+class CopyPlanItem:
+    asset_id: int
+    file_id: int
+    source_path: str
+    target_path: str
+    size: int
+    sha256: str | None
+    kind: str
+
+
+@dataclass
+class CopyPlan:
+    target_dir: str
+    items: list[CopyPlanItem]
+    excluded_duplicates: int
+    total_bytes: int
+    free_bytes: int | None
+
+    @property
+    def enough_space(self) -> bool:
+        return self.free_bytes is None or self.free_bytes >= self.total_bytes
+
+
+def build_copy_plan(
+    sf: sessionmaker[Session],
+    settings: Settings,
+    *,
+    exclude_similar: bool = False,
+) -> CopyPlan:
+    if settings.target_dir is None:
+        raise ValueError("target_dir is not configured")
+    target_root = Path(settings.target_dir)
+
+    items: list[CopyPlanItem] = []
+    excluded = 0
+    used_paths: set[str] = set()
+
+    with sf() as s:
+        groups = {g.id: g for g in s.query(DupGroup).all()}
+        events = {e.id: e for e in s.query(EventGroup).all()}
+        assets = s.query(Asset).order_by(Asset.taken_at.asc(), Asset.id.asc()).all()
+
+        for a in assets:
+            if a.dup_group_id and a.dup_group_id in groups:
+                g = groups[a.dup_group_id]
+                if g.kind == "similar" and not exclude_similar:
+                    pass
+                elif g.kept_asset_id is not None and g.kept_asset_id != a.id:
+                    excluded += 1
+                    continue
+                elif g.kept_asset_id is None:
+                    # Unresolved duplicate group: pick lowest asset id deterministically or keep first
+                    members = (
+                        s.query(Asset.id)
+                        .filter(Asset.dup_group_id == g.id)
+                        .order_by(Asset.id.asc())
+                        .all()
+                    )
+                    if members and members[0][0] != a.id:
+                        excluded += 1
+                        continue
+
+            files = s.query(File).filter(File.asset_id == a.id).order_by(File.id).all()
+            media = [f for f in files if f.kind != "sidecar"]
+            sidecars = [f for f in files if f.kind == "sidecar"]
+            if not media:
+                continue
+
+            ev = events.get(a.event_group_id) if a.event_group_id else None
+
+            # Map each media file to its own {format} subfolder
+            primary_dir: Path | None = None
+            for f in media:
+                toks = asset_tokens(a, ext_of(f.path), event=ev, format_map=settings.format_map)
+                segs = [
+                    sanitize_segment(seg) for seg in render_template(settings.folder_template, toks)
+                ]
+                dest_dir = target_root.joinpath(*segs)
+                if primary_dir is None:
+                    primary_dir = dest_dir
+                dest = resolve_collision(
+                    dest_dir / sanitize_filename(Path(f.path).name), used_paths
+                )
+                items.append(
+                    CopyPlanItem(
+                        asset_id=a.id,
+                        file_id=f.id,
+                        source_path=f.path,
+                        target_path=str(dest),
+                        size=f.size,
+                        sha256=f.sha256,
+                        kind=f.kind,
+                    )
+                )
+
+            # Sidecars go next to the primary media file
+            if primary_dir is not None:
+                for sc in sidecars:
+                    dest = resolve_collision(
+                        primary_dir / sanitize_filename(Path(sc.path).name), used_paths
+                    )
+                    items.append(
+                        CopyPlanItem(
+                            asset_id=a.id,
+                            file_id=sc.id,
+                            source_path=sc.path,
+                            target_path=str(dest),
+                            size=sc.size,
+                            sha256=sc.sha256,
+                            kind=sc.kind,
+                        )
+                    )
+
+    total_bytes = sum(it.size for it in items)
+    free_bytes: int | None = None
+    probe = target_root
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    if probe.exists():
+        free_bytes = shutil.disk_usage(probe).free
+
+    return CopyPlan(
+        target_dir=str(target_root),
+        items=items,
+        excluded_duplicates=excluded,
+        total_bytes=total_bytes,
+        free_bytes=free_bytes,
+    )
