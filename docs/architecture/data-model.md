@@ -30,7 +30,7 @@ A photo or video, possibly a bundle of several files (RAW+JPEG, Live Photo). Col
 `place`, `width`, `height`, `camera`, `media_kind` (`photo|video`), `duration` (seconds, videos), `phash`, `dhash`, `dup_group_id`, `event_group_id`.
 
 ### dup_group
-A set of duplicate assets. Columns: `id`, `kind` (`exact|resized|similar`), `kept_asset_id`, `status`
+A set of duplicate assets. Columns: `id`, `kind` (`exact_binary|different_format|different_resolution|graphical_adjusted`), `kept_asset_id`, `status`
 (`pending|auto|manual`), `rule_id` (→ dup_rule).
 
 ### dup_rule

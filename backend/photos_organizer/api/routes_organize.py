@@ -29,7 +29,6 @@ def _settings(request: Request) -> Settings:
 class PreviewRequest(BaseModel):
     target_dir: str | None = None
     folder_template: str | None = None
-    exclude_similar: bool = False
 
 
 @router.post("/preview")
@@ -43,7 +42,7 @@ def preview_organize(body: PreviewRequest, request: Request) -> dict[str, object
     if effective.target_dir is None:
         raise HTTPException(422, "target_dir is not set (configure it in Settings or pass it)")
 
-    plan = build_copy_plan(_sf(request), effective, exclude_similar=body.exclude_similar)
+    plan = build_copy_plan(_sf(request), effective)
     folder_counts: dict[str, int] = defaultdict(int)
     for it in plan.items:
         rel_dir = str(Path(it.target_path).parent.relative_to(effective.target_dir))

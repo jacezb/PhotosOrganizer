@@ -21,3 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - M7: configurable folder template with `{format}` last-level mapping, Windows path sanitizer, copy planner with
   free-space check, SHA-256 verified copy executor with `manifest.csv`, Organize UI page.
 - M8: Dashboard page with pipeline stepper, `scripts/build.ps1` packaging, `export_openapi.py`, complete User Guide.
+
+### Changed
+- Configurable 4-criterion duplicate detection (`exact_binary`, `different_format`, `different_resolution`,
+  `graphical_adjusted`) with ZNCC + Sobel geometry check rejecting crops/flips, updated Settings/Duplicates UI, and ADR 0005.

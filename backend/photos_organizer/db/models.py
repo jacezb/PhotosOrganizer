@@ -27,7 +27,9 @@ class DupGroup(Base):
     __tablename__ = "dup_group"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    kind: Mapped[str] = mapped_column(String(16))  # exact | resized | similar
+    kind: Mapped[str] = mapped_column(
+        String(32)
+    )  # exact_binary | different_format | different_resolution | graphical_adjusted
     kept_asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|auto|manual
     rule_id: Mapped[int | None] = mapped_column(ForeignKey("dup_rule.id"), nullable=True)

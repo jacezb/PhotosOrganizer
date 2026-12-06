@@ -93,7 +93,12 @@ async def test_organize_end_to_end_no_duplicates_and_originals_untouched(
             "/api/rules",
             json={
                 "name": "Keep best",
-                "applies_to": ["exact", "resized", "similar"],
+                "applies_to": [
+                    "exact_binary",
+                    "different_format",
+                    "different_resolution",
+                    "graphical_adjusted",
+                ],
                 "criteria": ["highest_resolution", "has_gps", "largest_file"],
                 "auto_apply": True,
             },

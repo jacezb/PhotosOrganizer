@@ -3,6 +3,7 @@ import {
   Badge,
   Button,
   Checkbox,
+  Divider,
   Group,
   NumberInput,
   PasswordInput,
@@ -14,7 +15,7 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, DUP_KIND_OPTIONS, type DupKind } from "../api/client";
 
 export function SettingsPage() {
   const qc = useQueryClient();
@@ -25,6 +26,11 @@ export function SettingsPage() {
   const [model, setModel] = useState("gemini-2.5-flash");
   const [maxRequests, setMaxRequests] = useState<number>(500);
   const [nominatim, setNominatim] = useState(false);
+  const [dupCriteria, setDupCriteria] = useState<DupKind[]>([
+    "exact_binary",
+    "different_format",
+    "different_resolution",
+  ]);
   const [geminiKey, setGeminiKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
@@ -37,6 +43,9 @@ export function SettingsPage() {
     setModel(settings.data.llm.model);
     setMaxRequests(settings.data.llm.max_requests_per_run);
     setNominatim(settings.data.nominatim_enabled);
+    if (settings.data.dedup?.enabled_criteria) {
+      setDupCriteria(settings.data.dedup.enabled_criteria);
+    }
   }, [settings.data]);
 
   const save = useMutation({
@@ -48,6 +57,7 @@ export function SettingsPage() {
         llm_model: model,
         max_requests_per_run: maxRequests,
         nominatim_enabled: nominatim,
+        dedup_enabled_criteria: dupCriteria,
       });
       if (geminiKey.trim()) {
         await api.saveApiKey("gemini", geminiKey.trim());
@@ -88,6 +98,24 @@ export function SettingsPage() {
         checked={nominatim}
         onChange={(e) => setNominatim(e.currentTarget.checked)}
       />
+      <Divider label="Duplicate detection criteria" labelPosition="left" />
+      <Checkbox.Group
+        label="Consider photos/videos duplicates when they match:"
+        value={dupCriteria}
+        onChange={(v) => setDupCriteria(v as DupKind[])}
+      >
+        <Stack gap="xs" mt="xs">
+          {DUP_KIND_OPTIONS.map((opt) => (
+            <Checkbox
+              key={opt.value}
+              value={opt.value}
+              label={opt.label}
+              description={opt.description}
+            />
+          ))}
+        </Stack>
+      </Checkbox.Group>
+      <Divider label="Vision LLM" labelPosition="left" />
       <Select
         label="Vision LLM provider"
         data={[

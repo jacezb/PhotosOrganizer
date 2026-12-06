@@ -78,6 +78,11 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-04 – Configurable duplicate criteria (ADR 0005)
+- Replaced `exact|resized|similar` with 4 configurable `DupKind` criteria (`exact_binary`, `different_format`, `different_resolution`, `graphical_adjusted`).
+- Added `dedup/compare.py` (64×64 ZNCC + Sobel edge correlation + RGB MAE) to separate graphical edits from geometrical edits (crops/flips rejected).
+- Updated `config.py`, `dedup/grouping.py`, `dedup/rules.py`, `jobs/pipeline.py`, `organize/planner.py`, `routes_llm.py`, `routes_duplicates.py`, `SettingsPage.tsx`, `DuplicatesPage.tsx`, `OrganizePage.tsx`, fixtures, tests, and docs.
+
 ### 2026-11-30 – M8
 - T8.1, T8.2, T8.3, T8.4: `DashboardPage.tsx` (stepper, totals, next recommended action), `scripts/build.ps1`, `scripts/export_openapi.py`, `docs/user-guide/index.md`, `DashboardPage.test.tsx`, `CONTEXT.md` updated.
 - Results: `pytest` 45 passed, `ruff` clean, `mypy` clean, `vitest` 4 passed, `vite build` ok, `./scripts/check.ps1` passed.

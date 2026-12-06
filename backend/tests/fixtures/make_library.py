@@ -5,11 +5,14 @@ Layout (relative to root) and what each file is for:
     trip/IMG_20240712_101500.jpg       scene A, EXIF date + GPS (Krakow), camera Pentax K-1
     trip/IMG_20240712_101500_small.jpg resized copy of A (duplicate: resized)
     trip/IMG_20240712_101500.xmp       sidecar of A
-    backup/A_copy.png                  PNG conversion of A, no EXIF (duplicate: other format)
-    backup/A_recompressed.jpg          same size, heavy JPEG compression (duplicate)
+    backup/A_copy.png                  PNG conversion of A, resized (different_resolution)
+    backup/A_same_res.png              PNG conversion of A, same 1600x1200 (different_format)
+    backup/A_recompressed.jpg          same 1600x1200, heavy JPEG compression (different_format)
+    backup/A_bright_bw.jpg             same 1600x1200, brightness+contrast+B&W (graphical_adjusted)
     trip/IMG_20240712_113000.jpg       scene B, same day, same camera, NO GPS
-    backup/B_exact.jpg                 byte-identical copy of B (exact duplicate)
-    trip/IMG_20240712_113000_crop.jpg  crop of B (similar, not duplicate)
+    backup/B_exact.jpg                 byte-identical copy of B (exact_binary)
+    trip/IMG_20240712_113000_crop.jpg  crop of B, same 4:3 aspect (NOT a duplicate)
+    backup/B_flip.jpg                  horizontal flip of B (NOT a duplicate)
     other/20230501_120000_noexif.jpg   scene C, no EXIF, date in file name
     other/plain.jpg                    scene D, no EXIF, no date (mtime fallback)
     raw/IMGP0001.PEF + raw/IMGP0001.JPG scene E, RAW+JPEG pair (the .PEF is a TIFF stand-in)
@@ -27,7 +30,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import piexif
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance, ImageOps
 
 KRAKOW = (50.0614, 19.9372)
 ROME = (41.9028, 12.4964)
@@ -120,8 +123,15 @@ def make_library(root: Path) -> dict[str, Path]:
     p["A_png"] = root / "backup" / "A_copy.png"
     p["A_png"].parent.mkdir(parents=True, exist_ok=True)
     a.resize((1000, 750), Image.Resampling.LANCZOS).save(p["A_png"])
+    p["A_png_same_res"] = root / "backup" / "A_same_res.png"
+    a.save(p["A_png_same_res"])
     p["A_recompressed"] = root / "backup" / "A_recompressed.jpg"
     save_jpeg(a, p["A_recompressed"], None, quality=25)
+    a_bw = ImageEnhance.Brightness(
+        ImageEnhance.Contrast(ImageOps.grayscale(a)).enhance(1.4)
+    ).enhance(1.25)
+    p["A_bright_bw"] = root / "backup" / "A_bright_bw.jpg"
+    save_jpeg(a_bw.convert("RGB"), p["A_bright_bw"], None, quality=90)
 
     b = scene(2)
     t_b = datetime(2024, 7, 12, 11, 30, 0)
@@ -132,6 +142,8 @@ def make_library(root: Path) -> dict[str, Path]:
     shutil.copyfile(p["B"], p["B_exact"])
     p["B_crop"] = root / "trip" / "IMG_20240712_113000_crop.jpg"
     save_jpeg(b.crop((300, 200, 1100, 800)), p["B_crop"], exif_bytes(t_b, None, **cam))
+    p["B_flip"] = root / "backup" / "B_flip.jpg"
+    save_jpeg(ImageOps.mirror(b), p["B_flip"], None, quality=90)
 
     p["C"] = root / "other" / "20230501_120000_noexif.jpg"
     save_jpeg(scene(3), p["C"])

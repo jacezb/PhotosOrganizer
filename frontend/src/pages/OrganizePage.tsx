@@ -2,7 +2,6 @@ import {
   Alert,
   Badge,
   Button,
-  Checkbox,
   Group,
   Paper,
   Stack,
@@ -27,7 +26,6 @@ export function OrganizePage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [targetDir, setTargetDir] = useState("");
   const [template, setTemplate] = useState("");
-  const [excludeSimilar, setExcludeSimilar] = useState(false);
   const [previewData, setPreviewData] = useState<OrganizePreview | null>(null);
 
   useEffect(() => {
@@ -42,7 +40,6 @@ export function OrganizePage() {
       return api.previewOrganize({
         target_dir: targetDir,
         folder_template: template,
-        exclude_similar: excludeSimilar,
       });
     },
     onSuccess: (data) => setPreviewData(data),
@@ -71,11 +68,6 @@ export function OrganizePage() {
         label="Folder template (default ends with {format})"
         value={template}
         onChange={(e) => setTemplate(e.currentTarget.value)}
-      />
-      <Checkbox
-        label="Exclude 'similar' photos (crops/filters) as well"
-        checked={excludeSimilar}
-        onChange={(e) => setExcludeSimilar(e.currentTarget.checked)}
       />
 
       <Group>

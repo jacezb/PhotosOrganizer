@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -36,9 +37,31 @@ class GroupingSettings(BaseModel):
     )
 
 
+class DupKind(StrEnum):
+    EXACT_BINARY = "exact_binary"
+    DIFFERENT_FORMAT = "different_format"
+    DIFFERENT_RESOLUTION = "different_resolution"
+    GRAPHICAL_ADJUSTED = "graphical_adjusted"
+
+
 class DedupSettings(BaseModel):
-    duplicate_max_distance: int = Field(6, description="Max pHash Hamming distance for duplicates.")
-    similar_max_distance: int = Field(12, description="Max pHash Hamming distance for 'similar'.")
+    enabled_criteria: list[DupKind] = Field(
+        default_factory=lambda: [
+            DupKind.EXACT_BINARY,
+            DupKind.DIFFERENT_FORMAT,
+            DupKind.DIFFERENT_RESOLUTION,
+        ],
+        description="Which duplication criteria are active when grouping duplicates.",
+    )
+    phash_max_distance: int = Field(
+        14, description="Max pHash Hamming distance for candidate visual matches."
+    )
+    geometry_min_similarity: float = Field(
+        0.75, description="Min edge/ZNCC alignment similarity (rejects crops and flips)."
+    )
+    content_max_rgb_mae: float = Field(
+        12.0, description="Max 64x64 RGB MAE (0..255) for unedited format/resolution matches."
+    )
     aspect_tolerance: float = Field(0.02, description="Aspect ratio tolerance (rejects crops).")
 
 

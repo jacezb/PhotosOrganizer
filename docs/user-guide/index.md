@@ -13,7 +13,7 @@ PhotosOrganizer is a local web application that scans your photo and video folde
 
 1. **Sources:** Add one or more folders containing photos/videos (JPEG, PNG, HEIC, RAW incl. PEF/DNG/CR2/NEF/ARW, MP4/MOV). Click **Scan all folders**.
    - At the end of every scan, an **originals inventory** (`originals_inventory.csv`) and a PowerShell backup script (`move_originals_to_backup.ps1`) are generated. Download them from the **Library** page.
-2. **Duplicates:** Open **Duplicates** and click **Find duplicates**.
+2. **Duplicates:** Open **Duplicates** (or **Settings**), choose which duplication criteria should be active (**Exact binary match**, **Different binary format**, **Different resolution**, **Graphical adjustments** — crops/flips are always excluded), and click **Find duplicates**.
    - Review groups side-by-side (`←`/`→` to pick, `Enter` to confirm, `S` to skip).
    - Click **Keep & remember as rule…** to save your criteria (e.g. highest resolution → preferred format → has GPS) and auto-resolve matching pending groups.
    - Download the duplicates report in **CSV**, **XLSX**, or **HTML**.

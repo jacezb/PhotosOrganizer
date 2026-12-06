@@ -75,9 +75,38 @@ export interface OrganizePreview {
 
 export type Stats = Record<string, number>;
 
+export type DupKind =
+  | "exact_binary"
+  | "different_format"
+  | "different_resolution"
+  | "graphical_adjusted";
+
+export const DUP_KIND_OPTIONS: { value: DupKind; label: string; description: string }[] = [
+  {
+    value: "exact_binary",
+    label: "Exact binary match",
+    description: "Identical files byte-for-byte (SHA-256).",
+  },
+  {
+    value: "different_format",
+    label: "Different binary format",
+    description: "Same visual content & resolution, different format or encoding (e.g. JPG vs PNG/HEIC).",
+  },
+  {
+    value: "different_resolution",
+    label: "Different resolution",
+    description: "Same visual content resized to a different pixel resolution.",
+  },
+  {
+    value: "graphical_adjusted",
+    label: "Graphical adjustments",
+    description: "Same geometry (no crops/flips), adjusted brightness, contrast, color, or filters.",
+  },
+];
+
 export interface DupGroup {
   id: number;
-  kind: "exact" | "resized" | "similar";
+  kind: DupKind;
   status: "pending" | "auto" | "manual";
   kept_asset_id: number | null;
   suggested_asset_id: number | null;
@@ -214,6 +243,13 @@ export const api = {
       format_map: Record<string, string>;
       nominatim_enabled: boolean;
       embedding_model: string;
+      dedup: {
+        enabled_criteria: DupKind[];
+        phash_max_distance: number;
+        geometry_min_similarity: number;
+        content_max_rgb_mae: number;
+        aspect_tolerance: number;
+      };
       llm: {
         provider: string;
         model: string;
@@ -239,7 +275,6 @@ export const api = {
   previewOrganize: (body?: {
     target_dir?: string;
     folder_template?: string;
-    exclude_similar?: boolean;
   }) =>
     request<OrganizePreview>("/api/organize/preview", {
       method: "POST",

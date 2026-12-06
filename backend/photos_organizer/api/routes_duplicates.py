@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.api.routes_library import asset_dict
-from photos_organizer.config import Settings
+from photos_organizer.config import DupKind, Settings
 from photos_organizer.db.models import Asset, DupGroup, DupRule, File
 from photos_organizer.dedup.rules import (
     DEFAULT_FORMAT_ORDER,
@@ -100,7 +100,7 @@ def resolve_duplicate(group_id: int, body: ResolveBody, request: Request) -> dic
             rc = body.remember_rule
             rule = DupRule(
                 name=rc.name,
-                applies_to=json.dumps(rc.applies_to),
+                applies_to=json.dumps([str(k) for k in rc.applies_to]),
                 criteria=json.dumps(
                     {
                         "criteria": [str(c) for c in rc.criteria],
@@ -162,7 +162,7 @@ def create_rule(body: DupRuleConfig, request: Request) -> dict[str, object]:
     with _sf(request)() as s:
         rule = DupRule(
             name=body.name,
-            applies_to=json.dumps(body.applies_to),
+            applies_to=json.dumps([str(k) for k in body.applies_to]),
             criteria=json.dumps(
                 {
                     "criteria": [str(c) for c in body.criteria],
@@ -198,6 +198,25 @@ def run_apply_rules(request: Request) -> dict[str, int]:
 @router.get("/rules/criteria")
 def list_criteria() -> list[str]:
     return [str(c) for c in Criterion]
+
+
+@router.get("/duplicates/criteria")
+def list_dup_kinds() -> list[dict[str, str]]:
+    return [
+        {"value": DupKind.EXACT_BINARY.value, "label": "Exact binary match (identical bytes)"},
+        {
+            "value": DupKind.DIFFERENT_FORMAT.value,
+            "label": "Different binary format (same content & resolution)",
+        },
+        {
+            "value": DupKind.DIFFERENT_RESOLUTION.value,
+            "label": "Different resolution (resized copy)",
+        },
+        {
+            "value": DupKind.GRAPHICAL_ADJUSTED.value,
+            "label": "Graphical adjustments (brightness/color/filters, same geometry)",
+        },
+    ]
 
 
 @router.get("/reports/duplicates.{fmt}")

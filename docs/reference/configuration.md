@@ -17,8 +17,10 @@ API keys are stored in the OS keyring (service `photos-organizer`), never in set
 | `grouping.camera_gap_minutes` | `PHOTOS_ORGANIZER_GROUPING__CAMERA_GAP_MINUTES` | `30.0` | Split when the camera changes and the gap exceeds this. |
 | `grouping.gps_split_km` | `PHOTOS_ORGANIZER_GROUPING__GPS_SPLIT_KM` | `50.0` | Split a group at GPS jumps larger than this. |
 | `grouping.propagation_window_hours` | `PHOTOS_ORGANIZER_GROUPING__PROPAGATION_WINDOW_HOURS` | `2.0` | Max time distance for copying GPS to untagged photos. |
-| `dedup.duplicate_max_distance` | `PHOTOS_ORGANIZER_DEDUP__DUPLICATE_MAX_DISTANCE` | `6` | Max pHash Hamming distance for duplicates. |
-| `dedup.similar_max_distance` | `PHOTOS_ORGANIZER_DEDUP__SIMILAR_MAX_DISTANCE` | `12` | Max pHash Hamming distance for 'similar'. |
+| `dedup.enabled_criteria` | `PHOTOS_ORGANIZER_DEDUP__ENABLED_CRITERIA` | `[<DupKind.EXACT_BINARY: 'exact_binary'>, <DupKind.DIFFERENT_FORMAT: 'different_format'>, <DupKind.DIFFERENT_RESOLUTION: 'different_resolution'>]` | Which duplication criteria are active when grouping duplicates. |
+| `dedup.phash_max_distance` | `PHOTOS_ORGANIZER_DEDUP__PHASH_MAX_DISTANCE` | `14` | Max pHash Hamming distance for candidate visual matches. |
+| `dedup.geometry_min_similarity` | `PHOTOS_ORGANIZER_DEDUP__GEOMETRY_MIN_SIMILARITY` | `0.75` | Min edge/ZNCC alignment similarity (rejects crops and flips). |
+| `dedup.content_max_rgb_mae` | `PHOTOS_ORGANIZER_DEDUP__CONTENT_MAX_RGB_MAE` | `12.0` | Max 64x64 RGB MAE (0..255) for unedited format/resolution matches. |
 | `dedup.aspect_tolerance` | `PHOTOS_ORGANIZER_DEDUP__ASPECT_TOLERANCE` | `0.02` | Aspect ratio tolerance (rejects crops). |
 | `llm.provider` | `PHOTOS_ORGANIZER_LLM__PROVIDER` | `gemini` | Vision provider used for GPS-less groups. |
 | `llm.model` | `PHOTOS_ORGANIZER_LLM__MODEL` | `gemini-2.5-flash` | Model name for the provider. |

@@ -6,7 +6,9 @@ import {
   Group,
   Modal,
   MultiSelect,
+  Paper,
   SegmentedControl,
+  Select,
   SimpleGrid,
   Stack,
   Text,
@@ -16,7 +18,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type DupGroup } from "../api/client";
+import { api, DUP_KIND_OPTIONS, type DupGroup, type DupKind } from "../api/client";
+
+const KIND_LABEL: Record<string, string> = Object.fromEntries(
+  DUP_KIND_OPTIONS.map((o) => [o.value, o.label]),
+);
 
 const CRITERIA_OPTIONS = [
   { value: "highest_resolution", label: "Highest resolution" },
@@ -38,10 +44,21 @@ export function DuplicatesPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [statusFilter, setStatusFilter] = useState<string>("pending");
+  const [kindFilter, setKindFilter] = useState<string | null>(null);
+  const [enabledCriteria, setEnabledCriteria] = useState<DupKind[]>([
+    "exact_binary",
+    "different_format",
+    "different_resolution",
+  ]);
   const [index, setIndex] = useState(0);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [ruleName, setRuleName] = useState("Prefer best quality");
+  const [ruleAppliesTo, setRuleAppliesTo] = useState<string[]>([
+    "exact_binary",
+    "different_format",
+    "different_resolution",
+  ]);
   const [ruleCriteria, setRuleCriteria] = useState<string[]>([
     "highest_resolution",
     "preferred_format",
@@ -49,11 +66,19 @@ export function DuplicatesPage() {
   ]);
   const [autoApply, setAutoApply] = useState(true);
 
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  useEffect(() => {
+    if (settings.data?.dedup?.enabled_criteria) {
+      setEnabledCriteria(settings.data.dedup.enabled_criteria);
+    }
+  }, [settings.data]);
+
   const dups = useQuery({
-    queryKey: ["duplicates", statusFilter],
+    queryKey: ["duplicates", statusFilter, kindFilter],
     queryFn: () =>
       api.listDuplicates({
         status: statusFilter === "all" ? undefined : statusFilter,
+        kind: kindFilter ?? undefined,
         limit: 100,
       }),
   });
@@ -64,7 +89,7 @@ export function DuplicatesPage() {
 
   useEffect(() => {
     setIndex(0);
-  }, [statusFilter]);
+  }, [statusFilter, kindFilter]);
 
   useEffect(() => {
     if (current) {
@@ -77,8 +102,14 @@ export function DuplicatesPage() {
   }, [current?.id]);
 
   const startDedup = useMutation({
-    mutationFn: () => api.startJob("dedup"),
-    onSuccess: () => nav("/jobs"),
+    mutationFn: async () => {
+      await api.updateSettings({ dedup_enabled_criteria: enabledCriteria });
+      return api.startJob("dedup");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      nav("/jobs");
+    },
   });
 
   const resolve = useMutation({
@@ -161,17 +192,41 @@ export function DuplicatesPage() {
         </Group>
       </Group>
 
+      <Paper withBorder p="xs">
+        <Checkbox.Group
+          label="Active duplication criteria (applied when clicking Find duplicates)"
+          value={enabledCriteria}
+          onChange={(v) => setEnabledCriteria(v as DupKind[])}
+        >
+          <Group mt="xs" gap="md">
+            {DUP_KIND_OPTIONS.map((opt) => (
+              <Checkbox key={opt.value} value={opt.value} label={opt.label} />
+            ))}
+          </Group>
+        </Checkbox.Group>
+      </Paper>
+
       <Group justify="space-between">
-        <SegmentedControl
-          value={statusFilter}
-          onChange={setStatusFilter}
-          data={[
-            { label: "Pending", value: "pending" },
-            { label: "Auto-resolved", value: "auto" },
-            { label: "Manual", value: "manual" },
-            { label: "All", value: "all" },
-          ]}
-        />
+        <Group>
+          <SegmentedControl
+            value={statusFilter}
+            onChange={setStatusFilter}
+            data={[
+              { label: "Pending", value: "pending" },
+              { label: "Auto-resolved", value: "auto" },
+              { label: "Manual", value: "manual" },
+              { label: "All", value: "all" },
+            ]}
+          />
+          <Select
+            placeholder="All kinds"
+            clearable
+            value={kindFilter}
+            onChange={setKindFilter}
+            data={DUP_KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            w={220}
+          />
+        </Group>
         <Text size="sm" c="dimmed">
           {dups.data?.total ?? 0} group(s) · Shortcuts: ←/→ pick, Enter confirm, S skip
         </Text>
@@ -187,7 +242,7 @@ export function DuplicatesPage() {
         <Stack>
           <Group justify="space-between">
             <Group>
-              <Badge>{current.kind}</Badge>
+              <Badge>{KIND_LABEL[current.kind] ?? current.kind}</Badge>
               <Badge variant="outline">{current.status}</Badge>
               <Text size="sm" c="dimmed">
                 Group {index + 1} of {items.length}
@@ -299,6 +354,12 @@ export function DuplicatesPage() {
             onChange={(e) => setRuleName(e.currentTarget.value)}
           />
           <MultiSelect
+            label="Applies to duplicate kinds"
+            data={DUP_KIND_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            value={ruleAppliesTo}
+            onChange={setRuleAppliesTo}
+          />
+          <MultiSelect
             label="Criteria (in priority order)"
             data={CRITERIA_OPTIONS}
             value={ruleCriteria}
@@ -318,7 +379,7 @@ export function DuplicatesPage() {
                   keptId: selectedId,
                   remember: {
                     name: ruleName || "Custom rule",
-                    applies_to: ["exact", "resized"],
+                    applies_to: ruleAppliesTo.length ? ruleAppliesTo : [current.kind],
                     criteria: ruleCriteria,
                     auto_apply: autoApply,
                   },

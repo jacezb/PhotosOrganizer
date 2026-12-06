@@ -46,8 +46,6 @@ class CopyPlan:
 def build_copy_plan(
     sf: sessionmaker[Session],
     settings: Settings,
-    *,
-    exclude_similar: bool = False,
 ) -> CopyPlan:
     if settings.target_dir is None:
         raise ValueError("target_dir is not configured")
@@ -65,12 +63,10 @@ def build_copy_plan(
         for a in assets:
             if a.dup_group_id and a.dup_group_id in groups:
                 g = groups[a.dup_group_id]
-                if g.kind == "similar" and not exclude_similar:
-                    pass
-                elif g.kept_asset_id is not None and g.kept_asset_id != a.id:
+                if g.kept_asset_id is not None and g.kept_asset_id != a.id:
                     excluded += 1
                     continue
-                elif g.kept_asset_id is None:
+                if g.kept_asset_id is None:
                     # Unresolved duplicate group: pick lowest asset id deterministically or keep first
                     members = (
                         s.query(Asset.id)

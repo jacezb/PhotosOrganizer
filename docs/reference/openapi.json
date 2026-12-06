@@ -33,16 +33,21 @@
         "title": "Criterion",
         "type": "string"
       },
+      "DupKind": {
+        "enum": [
+          "exact_binary",
+          "different_format",
+          "different_resolution",
+          "graphical_adjusted"
+        ],
+        "title": "DupKind",
+        "type": "string"
+      },
       "DupRuleConfig": {
         "properties": {
           "applies_to": {
             "items": {
-              "enum": [
-                "exact",
-                "resized",
-                "similar"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/DupKind"
             },
             "title": "Applies To",
             "type": "array"
@@ -198,11 +203,6 @@
       },
       "PreviewRequest": {
         "properties": {
-          "exclude_similar": {
-            "default": false,
-            "title": "Exclude Similar",
-            "type": "boolean"
-          },
           "folder_template": {
             "anyOf": [
               {
@@ -254,6 +254,42 @@
       },
       "SettingsPatch": {
         "properties": {
+          "dedup_content_max_rgb_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Content Max Rgb Mae"
+          },
+          "dedup_enabled_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DupKind"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Enabled Criteria"
+          },
+          "dedup_geometry_min_similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Geometry Min Similarity"
+          },
           "folder_template": {
             "anyOf": [
               {
@@ -572,6 +608,34 @@
           }
         },
         "summary": "List Duplicates",
+        "tags": [
+          "duplicates"
+        ]
+      }
+    },
+    "/api/duplicates/criteria": {
+      "get": {
+        "operationId": "list_dup_kinds_api_duplicates_criteria_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response List Dup Kinds Api Duplicates Criteria Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Dup Kinds",
         "tags": [
           "duplicates"
         ]

@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from photos_organizer.config import DupKind
 from photos_organizer.db.models import Asset, DupGroup, DupRule, File
 from photos_organizer.scanning.fs import ext_of
+
+_LEGACY_KIND_MAP: dict[str, list[str]] = {
+    "exact": [DupKind.EXACT_BINARY.value],
+    "resized": [DupKind.DIFFERENT_FORMAT.value, DupKind.DIFFERENT_RESOLUTION.value],
+    "similar": [DupKind.GRAPHICAL_ADJUSTED.value],
+}
 
 DEFAULT_FORMAT_ORDER = [
     "pef",
@@ -47,11 +53,18 @@ class Criterion(StrEnum):
 
 class DupRuleConfig(BaseModel):
     name: str
-    applies_to: list[Literal["exact", "resized", "similar"]]
+    applies_to: list[DupKind]
     criteria: list[Criterion]
     auto_apply: bool = True
     preferred_formats: list[str] = DEFAULT_FORMAT_ORDER
     preferred_folders: list[str] = []
+
+
+def _expand_applies_to(raw: list[str]) -> set[str]:
+    out: set[str] = set()
+    for item in raw:
+        out.update(_LEGACY_KIND_MAP.get(item, [item]))
+    return out
 
 
 def _asset_score(
@@ -136,7 +149,7 @@ def apply_rules(sf: sessionmaker[Session], *, only_pending: bool = True) -> int:
                 (a, s.query(File).filter(File.asset_id == a.id).all()) for a in members_assets
             ]
             for r in rules:
-                applies = json.loads(r.applies_to)
+                applies = _expand_applies_to(json.loads(r.applies_to))
                 if grp.kind not in applies:
                     continue
                 raw_crit = json.loads(r.criteria)

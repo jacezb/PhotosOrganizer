@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.config import Settings, get_api_key, set_api_key
+from photos_organizer.config import DupKind, Settings, get_api_key, set_api_key
 from photos_organizer.llm.analyzer import analyze_group, estimate_llm_cost
 from photos_organizer.llm.providers import make_provider
 
@@ -30,6 +30,9 @@ class SettingsPatch(BaseModel):
     llm_provider: str | None = None
     llm_model: str | None = None
     max_requests_per_run: int | None = None
+    dedup_enabled_criteria: list[DupKind] | None = None
+    dedup_geometry_min_similarity: float | None = None
+    dedup_content_max_rgb_mae: float | None = None
 
 
 class ApiKeyBody(BaseModel):
@@ -69,6 +72,13 @@ def get_settings(request: Request) -> dict[str, object]:
         "format_map": s.format_map,
         "nominatim_enabled": s.nominatim_enabled,
         "embedding_model": s.embedding_model,
+        "dedup": {
+            "enabled_criteria": [str(k) for k in s.dedup.enabled_criteria],
+            "phash_max_distance": s.dedup.phash_max_distance,
+            "geometry_min_similarity": s.dedup.geometry_min_similarity,
+            "content_max_rgb_mae": s.dedup.content_max_rgb_mae,
+            "aspect_tolerance": s.dedup.aspect_tolerance,
+        },
         "llm": s.llm.model_dump(),
         "keys_configured": {
             "gemini": bool(get_api_key("gemini")),
@@ -94,6 +104,12 @@ def update_settings(body: SettingsPatch, request: Request) -> dict[str, object]:
         s.llm.model = body.llm_model
     if body.max_requests_per_run is not None:
         s.llm.max_requests_per_run = body.max_requests_per_run
+    if body.dedup_enabled_criteria is not None:
+        s.dedup.enabled_criteria = body.dedup_enabled_criteria
+    if body.dedup_geometry_min_similarity is not None:
+        s.dedup.geometry_min_similarity = body.dedup_geometry_min_similarity
+    if body.dedup_content_max_rgb_mae is not None:
+        s.dedup.content_max_rgb_mae = body.dedup_content_max_rgb_mae
     return get_settings(request)
 
 

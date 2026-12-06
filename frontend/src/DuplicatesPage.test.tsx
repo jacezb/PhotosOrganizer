@@ -23,7 +23,7 @@ beforeEach(() => {
             : [
                 {
                   id: 1,
-                  kind: "resized",
+                  kind: "different_resolution",
                   status: "pending",
                   kept_asset_id: null,
                   suggested_asset_id: 10,
@@ -77,6 +77,13 @@ beforeEach(() => {
         return json({ status: "manual", rule_id: null, auto_resolved: 0 });
       }
       if (url === "/api/rules") return json([]);
+      if (url === "/api/settings") {
+        return json({
+          dedup: {
+            enabled_criteria: ["exact_binary", "different_format", "different_resolution"],
+          },
+        });
+      }
       return json({});
     }),
   );

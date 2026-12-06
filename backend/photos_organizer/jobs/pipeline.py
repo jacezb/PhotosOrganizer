@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.config import Settings
+from photos_organizer.config import DupKind, Settings
 from photos_organizer.db.models import SourceFolder
 from photos_organizer.dedup.grouping import build_duplicate_groups
 from photos_organizer.dedup.hashing import compute_asset_perceptual_hashes, compute_file_hashes
@@ -77,15 +77,16 @@ def make_dedup_job(settings: Settings, sf: sessionmaker[Session]) -> StageFn:
             on_progress=lambda d, t: ctx.report(d, t, "Hashing files"),
         )
         ctx.checkpoint()
-        ctx.report(0, 0, "Computing perceptual hashes")
-        compute_asset_perceptual_hashes(
-            sf,
-            checkpoint=ctx.checkpoint,
-            on_progress=lambda d, t: ctx.report(d, t, "Perceptual hashing"),
-        )
-        ctx.checkpoint()
+        if set(settings.dedup.enabled_criteria) - {DupKind.EXACT_BINARY}:
+            ctx.report(0, 0, "Computing perceptual hashes")
+            compute_asset_perceptual_hashes(
+                sf,
+                checkpoint=ctx.checkpoint,
+                on_progress=lambda d, t: ctx.report(d, t, "Perceptual hashing"),
+            )
+            ctx.checkpoint()
         ctx.report(0, 0, "Grouping duplicates")
-        build_duplicate_groups(sf, settings.dedup)
+        build_duplicate_groups(sf, settings.dedup, thumbs_dir=settings.data_dir / "thumbs")
         apply_rules(sf, only_pending=True)
         inv = inventory_path(settings)
         write_inventory(sf, inv)
