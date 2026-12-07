@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image
@@ -15,11 +16,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import DedupSettings, DupKind
 from photos_organizer.db.models import Asset, DupGroup, File
-from photos_organizer.dedup.bktree import BKTree
+from photos_organizer.dedup.bktree import BKTree, hamming
 from photos_organizer.dedup.compare import ImageSignature, compare_signatures, compute_signature
 from photos_organizer.dedup.hashing import bytes_to_int
 from photos_organizer.dedup.video_hash import mean_keyframe_distance
-from photos_organizer.scanning.images import load_image
+from photos_organizer.scanning.images import load_image, make_thumbnail
 
 
 class _UnionFind:
@@ -63,6 +64,15 @@ def _load_signature(
     sig: ImageSignature | None = None
     if thumbs_dir is not None:
         thumb = thumbs_dir / f"{asset.id}.jpg"
+        if not thumb.is_file():
+            files = s.query(File).filter(File.asset_id == asset.id, File.kind != "sidecar").all()
+            files.sort(key=lambda f: {"photo": 0, "raw": 1, "video": 2}.get(f.kind, 3))
+            for f in files:
+                try:
+                    make_thumbnail(f.path, f.kind, thumb)
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
         if thumb.is_file():
             try:
                 with Image.open(thumb) as im:
@@ -87,6 +97,8 @@ def build_duplicate_groups(
     settings: DedupSettings | None = None,
     *,
     thumbs_dir: Path | None = None,
+    checkpoint: Callable[[], None] = lambda: None,
+    on_progress: Callable[[int, int, str], None] = lambda d, t, m: None,
 ) -> dict[str, int]:
     """Detect duplicate groups according to `settings.enabled_criteria`. Idempotent."""
     cfg = settings or DedupSettings()
@@ -97,18 +109,17 @@ def build_duplicate_groups(
         for a in s.query(Asset):
             a.dup_group_id = None
         s.query(DupGroup).delete()
-        s.flush()
+        s.commit()
 
         if not enabled:
-            s.commit()
             return counts
 
         assets = s.query(Asset).order_by(Asset.id).all()
         if not assets:
-            s.commit()
             return counts
 
         by_id = {a.id: a for a in assets}
+        s.expunge_all()  # release session before long visual comparison loop
         uf = _UnionFind(list(by_id))
         pair_kind: dict[tuple[int, int], DupKind] = {}
         rank = {
@@ -158,30 +169,41 @@ def build_duplicate_groups(
                 tree.add(a.id, bytes_to_int(a.phash))
 
             sig_cache: dict[int, ImageSignature | None] = {}
-            for a in photos:
+            total_photos = len(photos)
+            on_progress(0, total_photos, "Comparing visual candidates")
+            for idx, a in enumerate(photos, start=1):
+                checkpoint()
+                if idx % 20 == 0 or idx == total_photos:
+                    on_progress(idx, total_photos, "Comparing visual candidates")
                 assert a.phash is not None
                 pa = bytes_to_int(a.phash)
-                for other_id, _p_dist in tree.query(pa, cfg.phash_max_distance):
+                da = bytes_to_int(a.dhash) if a.dhash else None
+                for other_id, p_dist in tree.query(pa, cfg.phash_max_distance):
                     if other_id <= a.id:
                         continue
                     b = by_id[other_id]
                     if not _aspect_ok(a, b, cfg.aspect_tolerance):
                         continue
+                    d_dist = (
+                        hamming(da, bytes_to_int(b.dhash)) if (da is not None and b.dhash) else 0
+                    )
                     sig_a = _load_signature(s, a, sig_cache, thumbs_dir)
                     sig_b = _load_signature(s, b, sig_cache, thumbs_dir)
                     if sig_a is None or sig_b is None:
                         continue
                     geom_sim, rgb_mae = compare_signatures(sig_a, sig_b)
                     if geom_sim < cfg.geometry_min_similarity:
-                        continue  # cropped, flipped, or geometrically altered
-                    if rgb_mae <= cfg.content_max_rgb_mae:
+                        continue  # cropped, flipped, or different scene
+                    if rgb_mae <= cfg.content_max_rgb_mae and p_dist <= 6 and d_dist <= 10:
                         kind = (
                             DupKind.DIFFERENT_FORMAT
                             if _same_resolution(a, b)
                             else DupKind.DIFFERENT_RESOLUTION
                         )
-                    else:
+                    elif DupKind.GRAPHICAL_ADJUSTED in enabled:
                         kind = DupKind.GRAPHICAL_ADJUSTED
+                    else:
+                        continue
                     link(a.id, b.id, kind)
 
             # 3. Video matching: duration within +-2s and mean keyframe distance
@@ -226,7 +248,9 @@ def build_duplicate_groups(
             s.add(grp)
             s.flush()
             for aid in members:
-                by_id[aid].dup_group_id = grp.id
+                row = s.get(Asset, aid)
+                if row is not None:
+                    row.dup_group_id = grp.id
             counts[gkind.value] += 1
 
         s.commit()

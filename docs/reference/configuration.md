@@ -12,14 +12,16 @@ API keys are stored in the OS keyring (service `photos-organizer`), never in set
 | `port` | `PHOTOS_ORGANIZER_PORT` | `8765` | Server port. |
 | `target_dir` | `PHOTOS_ORGANIZER_TARGET_DIR` | `None` | Root folder of the new structure. |
 | `folder_template` | `PHOTOS_ORGANIZER_FOLDER_TEMPLATE` | `{year}/{month:02}/{country\|"Unknown location"}/{city\|region\|natural_area\|"Other"}{" - " + landmark?}/{format}` | Target folder template. |
+| `use_source_path_context` | `PHOTOS_ORGANIZER_USE_SOURCE_PATH_CONTEXT` | `False` | Extract meaningful source-path folder labels via LLM for destination folders. |
+| `source_path_position` | `PHOTOS_ORGANIZER_SOURCE_PATH_POSITION` | `before_format` | Where to place {source_context} when auto-appended to the template. |
 | `format_map` | `PHOTOS_ORGANIZER_FORMAT_MAP` | `{'jpeg': 'JPG', 'jpg': 'JPG', 'jpe': 'JPG', 'heif': 'HEIC', 'tif': 'TIFF'}` | Extension (lower case) to {format} folder name; others upper-cased. |
 | `grouping.max_gap_hours` | `PHOTOS_ORGANIZER_GROUPING__MAX_GAP_HOURS` | `3.0` | New event group when the time gap exceeds this. |
 | `grouping.camera_gap_minutes` | `PHOTOS_ORGANIZER_GROUPING__CAMERA_GAP_MINUTES` | `30.0` | Split when the camera changes and the gap exceeds this. |
 | `grouping.gps_split_km` | `PHOTOS_ORGANIZER_GROUPING__GPS_SPLIT_KM` | `50.0` | Split a group at GPS jumps larger than this. |
 | `grouping.propagation_window_hours` | `PHOTOS_ORGANIZER_GROUPING__PROPAGATION_WINDOW_HOURS` | `2.0` | Max time distance for copying GPS to untagged photos. |
 | `dedup.enabled_criteria` | `PHOTOS_ORGANIZER_DEDUP__ENABLED_CRITERIA` | `[<DupKind.EXACT_BINARY: 'exact_binary'>, <DupKind.DIFFERENT_FORMAT: 'different_format'>, <DupKind.DIFFERENT_RESOLUTION: 'different_resolution'>]` | Which duplication criteria are active when grouping duplicates. |
-| `dedup.phash_max_distance` | `PHOTOS_ORGANIZER_DEDUP__PHASH_MAX_DISTANCE` | `14` | Max pHash Hamming distance for candidate visual matches. |
-| `dedup.geometry_min_similarity` | `PHOTOS_ORGANIZER_DEDUP__GEOMETRY_MIN_SIMILARITY` | `0.75` | Min edge/ZNCC alignment similarity (rejects crops and flips). |
+| `dedup.phash_max_distance` | `PHOTOS_ORGANIZER_DEDUP__PHASH_MAX_DISTANCE` | `10` | Max pHash Hamming distance for candidate visual matches. |
+| `dedup.geometry_min_similarity` | `PHOTOS_ORGANIZER_DEDUP__GEOMETRY_MIN_SIMILARITY` | `0.65` | Min ZNCC and edge correlation (rejects crops, flips, and different scenes). |
 | `dedup.content_max_rgb_mae` | `PHOTOS_ORGANIZER_DEDUP__CONTENT_MAX_RGB_MAE` | `12.0` | Max 64x64 RGB MAE (0..255) for unedited format/resolution matches. |
 | `dedup.aspect_tolerance` | `PHOTOS_ORGANIZER_DEDUP__ASPECT_TOLERANCE` | `0.02` | Aspect ratio tolerance (rejects crops). |
 | `llm.provider` | `PHOTOS_ORGANIZER_LLM__PROVIDER` | `gemini` | Vision provider used for GPS-less groups. |

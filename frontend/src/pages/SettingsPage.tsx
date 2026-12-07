@@ -22,6 +22,7 @@ export function SettingsPage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [targetDir, setTargetDir] = useState("");
   const [template, setTemplate] = useState("");
+  const [useSourcePath, setUseSourcePath] = useState(false);
   const [provider, setProvider] = useState("gemini");
   const [model, setModel] = useState("gemini-2.5-flash");
   const [maxRequests, setMaxRequests] = useState<number>(500);
@@ -39,6 +40,7 @@ export function SettingsPage() {
     if (!settings.data) return;
     setTargetDir(settings.data.target_dir ?? "");
     setTemplate(settings.data.folder_template);
+    setUseSourcePath(settings.data.use_source_path_context);
     setProvider(settings.data.llm.provider);
     setModel(settings.data.llm.model);
     setMaxRequests(settings.data.llm.max_requests_per_run);
@@ -53,6 +55,7 @@ export function SettingsPage() {
       await api.updateSettings({
         target_dir: targetDir,
         folder_template: template,
+        use_source_path_context: useSourcePath,
         llm_provider: provider,
         llm_model: model,
         max_requests_per_run: maxRequests,
@@ -92,6 +95,11 @@ export function SettingsPage() {
         label="Folder template (must end with {format})"
         value={template}
         onChange={(e) => setTemplate(e.currentTarget.value)}
+      />
+      <Checkbox
+        label="Extract meaningful source-path labels via LLM and append to destination folders"
+        checked={useSourcePath}
+        onChange={(e) => setUseSourcePath(e.currentTarget.checked)}
       />
       <Checkbox
         label="Enable online Nominatim reverse geocoding (1 req/s, cached) for landmarks/districts"

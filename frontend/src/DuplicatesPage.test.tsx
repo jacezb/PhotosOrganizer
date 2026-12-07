@@ -8,8 +8,11 @@ import { DuplicatesPage } from "./pages/DuplicatesPage";
 
 let resolvedCalled = false;
 
+let lastResolveBody: Record<string, unknown> | null = null;
+
 beforeEach(() => {
   resolvedCalled = false;
+  lastResolveBody = null;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -26,6 +29,7 @@ beforeEach(() => {
                   kind: "different_resolution",
                   status: "pending",
                   kept_asset_id: null,
+                  kept_asset_ids: [],
                   suggested_asset_id: 10,
                   rule_id: null,
                   members: [
@@ -74,6 +78,7 @@ beforeEach(() => {
       }
       if (url.endsWith("/resolve")) {
         resolvedCalled = true;
+        lastResolveBody = JSON.parse(init?.body as string);
         return json({ status: "manual", rule_id: null, auto_resolved: 0 });
       }
       if (url === "/api/rules") return json([]);
@@ -104,6 +109,26 @@ test("renders duplicate group and confirms suggested keeper", async () => {
   );
   expect(await screen.findByText("1600×1200 · 488.3 KB")).toBeInTheDocument();
   expect(screen.getByText("Suggested")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Keep selected/ }));
+  // Toggle second copy too so both are kept
+  await user.click(screen.getByText("C:\\photos\\small.jpg"));
+  await user.click(screen.getByRole("button", { name: /Keep selected \(2\)/ }));
   await waitFor(() => expect(resolvedCalled).toBe(true));
+  expect(lastResolveBody?.kept_asset_ids).toEqual([10, 11]);
+});
+
+test("can skip all photos in a duplicate group", async () => {
+  const user = userEvent.setup();
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <DuplicatesPage />
+        </MemoryRouter>
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+  expect(await screen.findByText("1600×1200 · 488.3 KB")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Skip all" }));
+  await waitFor(() => expect(resolvedCalled).toBe(true));
+  expect(lastResolveBody?.kept_asset_ids).toEqual([]);
 });

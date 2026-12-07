@@ -16,6 +16,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.db.models import Asset, DupGroup, File, SourceFolder
+from photos_organizer.dedup.rules import get_kept_ids
 from photos_organizer.scanning.fs import long_path
 
 COLUMNS = [
@@ -50,7 +51,7 @@ def write_inventory(sf: sessionmaker[Session], dest: Path) -> int:
             status = ""
             if a is not None and a.dup_group_id in groups:
                 g = groups[a.dup_group_id]
-                status = "kept" if g.kept_asset_id == a.id else f"duplicate({g.kind})"
+                status = "kept" if a.id in get_kept_ids(g) else f"duplicate({g.kind})"
             w.writerow(
                 [
                     f.path,

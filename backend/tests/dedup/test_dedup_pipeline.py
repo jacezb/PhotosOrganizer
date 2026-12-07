@@ -200,8 +200,42 @@ async def test_dedup_api_criteria_resolve_undo_and_reports(
         assert res.status_code == 200
         assert res.json()["rule_id"] is not None
 
+        # Undo restores to pending
         undo = await c.post(f"/api/duplicates/{first['id']}/undo")
         assert undo.status_code == 200 and undo.json()["status"] == "pending"
+
+        # Multi-keep: keep two members from the same group
+        if len(first["members"]) >= 2:
+            two_ids = [m["id"] for m in first["members"][:2]]
+            multi = await c.post(
+                f"/api/duplicates/{first['id']}/resolve",
+                json={"kept_asset_ids": two_ids},
+            )
+            assert multi.status_code == 200
+            manual_list = (await c.get("/api/duplicates?status=manual")).json()["items"]
+            assert sorted(manual_list[0]["kept_asset_ids"]) == sorted(two_ids)
+            from photos_organizer.organize.planner import build_copy_plan
+
+            plan = build_copy_plan(
+                app.state.session_factory,  # type: ignore[attr-defined]
+                Settings(data_dir=tmp_path / "data", target_dir=tmp_path / "out"),
+            )
+            planned_aids = {it.asset_id for it in plan.items}
+            assert set(two_ids).issubset(planned_aids)
+
+            # Skip all (0 kept) -> none of the group's members are included in the copy plan
+            skip = await c.post(
+                f"/api/duplicates/{first['id']}/resolve",
+                json={"kept_asset_ids": []},
+            )
+            assert skip.status_code == 200
+            plan_skipped = build_copy_plan(
+                app.state.session_factory,  # type: ignore[attr-defined]
+                Settings(data_dir=tmp_path / "data", target_dir=tmp_path / "out"),
+            )
+            skipped_planned_aids = {it.asset_id for it in plan_skipped.items}
+            member_ids = {m["id"] for m in first["members"]}
+            assert member_ids.isdisjoint(skipped_planned_aids)
 
         rules = (await c.get("/api/rules")).json()
         assert len(rules) == 1

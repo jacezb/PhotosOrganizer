@@ -12,7 +12,10 @@ Supports fallback chains (`|`), format specifiers (`:02`), optional affixes (`{"
 ## 2. Windows sanitization (`organize/sanitize.py`)
 Normalizes Unicode to NFC, replaces forbidden characters (`<>:"/\|?*`), prefixes reserved Windows device names (`CON`, `NUL`, …), trims trailing dots/spaces, and resolves case-insensitive filename collisions with `_2`, `_3`, …
 
-## 3. Planner & executor (`organize/planner.py`, `organize/executor.py`)
+## 3. Source-path context (`llm/path_labels.py`)
+When `use_source_path_context` is enabled, unique relative source directories are sent to the configured LLM in text-only batches of 50 (`path_labels` job) and cached in `path_label_cache`. Meaningful labels (e.g. trip/occasion names) are inserted via `{source_context}` right before `{format}`; generic folders (`DCIM`, `100PENTX`, dates) yield `null` and add no subfolder. Manual edits (`origin = "manual"`) are preserved.
+
+## 4. Planner & executor (`organize/planner.py`, `organize/executor.py`)
 - Excludes non-kept duplicate assets. RAW+JPEG and Live Photo members are placed into their respective `{format}` subfolders under the same location path; sidecars follow their primary file.
 - Checks free disk space on the target drive before copying.
 - Copies with `shutil.copy2` (preserving timestamps), verifies SHA-256 of every copied file, skips already-verified destinations on resume, and writes `manifest.csv` in `target_dir`. **Originals are never modified.**

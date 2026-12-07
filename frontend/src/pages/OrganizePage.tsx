@@ -2,6 +2,7 @@ import {
   Alert,
   Badge,
   Button,
+  Checkbox,
   Group,
   Paper,
   Stack,
@@ -10,7 +11,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type OrganizePreview } from "../api/client";
@@ -22,27 +23,56 @@ function formatGB(bytes: number): string {
 }
 
 export function OrganizePage() {
+  const qc = useQueryClient();
   const nav = useNavigate();
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [targetDir, setTargetDir] = useState("");
   const [template, setTemplate] = useState("");
+  const [useSourcePath, setUseSourcePath] = useState(false);
+  const [showLabels, setShowLabels] = useState(false);
   const [previewData, setPreviewData] = useState<OrganizePreview | null>(null);
+
+  const pathLabels = useQuery({
+    queryKey: ["path-labels"],
+    queryFn: api.listPathLabels,
+    enabled: useSourcePath && showLabels,
+  });
 
   useEffect(() => {
     if (!settings.data) return;
     setTargetDir(settings.data.target_dir ?? "");
     setTemplate(settings.data.folder_template);
+    setUseSourcePath(settings.data.use_source_path_context);
   }, [settings.data]);
 
   const preview = useMutation({
     mutationFn: async () => {
-      await api.updateSettings({ target_dir: targetDir, folder_template: template });
+      await api.updateSettings({
+        target_dir: targetDir,
+        folder_template: template,
+        use_source_path_context: useSourcePath,
+      });
       return api.previewOrganize({
         target_dir: targetDir,
         folder_template: template,
+        use_source_path_context: useSourcePath,
       });
     },
     onSuccess: (data) => setPreviewData(data),
+  });
+
+  const runPathLabels = useMutation({
+    mutationFn: async () => {
+      await api.updateSettings({ use_source_path_context: true });
+      return api.startJob("path_labels");
+    },
+    onSuccess: () => nav("/jobs"),
+  });
+
+  const editLabel = useMutation({
+    mutationFn: (args: { rel_dir: string; label: string | null }) =>
+      api.updatePathLabel(args.rel_dir, args.label),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["path-labels"] }),
   });
 
   const execute = useMutation({
@@ -69,6 +99,67 @@ export function OrganizePage() {
         value={template}
         onChange={(e) => setTemplate(e.currentTarget.value)}
       />
+      <Checkbox
+        label="Use LLM to extract meaningful parts of source paths into destination folders"
+        checked={useSourcePath}
+        onChange={(e) => setUseSourcePath(e.currentTarget.checked)}
+      />
+
+      {useSourcePath && (
+        <Group>
+          <Button
+            variant="light"
+            onClick={() => runPathLabels.mutate()}
+            loading={runPathLabels.isPending}
+          >
+            Extract source-path labels (AI)
+          </Button>
+          <Button variant="subtle" onClick={() => setShowLabels((v) => !v)}>
+            {showLabels ? "Hide extracted labels" : "Review / edit extracted labels"}
+          </Button>
+        </Group>
+      )}
+
+      {useSourcePath && showLabels && pathLabels.data && (
+        <Paper withBorder p="sm">
+          <Table striped>
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>Source folder</Table.Th>
+                <Table.Th>Files</Table.Th>
+                <Table.Th>Extracted label (empty = none)</Table.Th>
+                <Table.Th>Origin</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {pathLabels.data.map((row) => (
+                <Table.Tr key={row.rel_dir}>
+                  <Table.Td ff="monospace">{row.rel_dir}</Table.Td>
+                  <Table.Td>{row.file_count}</Table.Td>
+                  <Table.Td>
+                    <TextInput
+                      size="xs"
+                      defaultValue={row.label ?? ""}
+                      placeholder="None (skipped)"
+                      onBlur={(e) => {
+                        const val = e.currentTarget.value.trim() || null;
+                        if (val !== (row.label ?? null)) {
+                          editLabel.mutate({ rel_dir: row.rel_dir, label: val });
+                        }
+                      }}
+                    />
+                  </Table.Td>
+                  <Table.Td>
+                    <Badge size="xs" variant="light">
+                      {row.origin}
+                    </Badge>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Paper>
+      )}
 
       <Group>
         <Button onClick={() => preview.mutate()} loading={preview.isPending} disabled={!targetDir}>

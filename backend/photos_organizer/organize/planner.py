@@ -9,13 +9,15 @@ from pathlib import Path
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import Settings
-from photos_organizer.db.models import Asset, DupGroup, EventGroup, File
+from photos_organizer.db.models import Asset, DupGroup, EventGroup, File, SourceFolder
+from photos_organizer.dedup.rules import get_kept_ids, is_resolved
+from photos_organizer.llm.path_labels import get_path_labels_map, normalize_rel_dir
 from photos_organizer.organize.sanitize import (
     resolve_collision,
     sanitize_filename,
     sanitize_segment,
 )
-from photos_organizer.organize.template import asset_tokens, render_template
+from photos_organizer.organize.template import asset_tokens, effective_template, render_template
 from photos_organizer.scanning.fs import ext_of
 
 
@@ -55,7 +57,16 @@ def build_copy_plan(
     excluded = 0
     used_paths: set[str] = set()
 
+    tpl = effective_template(
+        settings.folder_template,
+        use_source_path_context=settings.use_source_path_context,
+        position=settings.source_path_position,
+    )
+    need_path_labels = settings.use_source_path_context or "{source_context}" in tpl
+    path_labels = get_path_labels_map(sf) if need_path_labels else {}
+
     with sf() as s:
+        sources = {x.id: x.path for x in s.query(SourceFolder).all()} if need_path_labels else {}
         groups = {g.id: g for g in s.query(DupGroup).all()}
         events = {e.id: e for e in s.query(EventGroup).all()}
         assets = s.query(Asset).order_by(Asset.taken_at.asc(), Asset.id.asc()).all()
@@ -63,11 +74,12 @@ def build_copy_plan(
         for a in assets:
             if a.dup_group_id and a.dup_group_id in groups:
                 g = groups[a.dup_group_id]
-                if g.kept_asset_id is not None and g.kept_asset_id != a.id:
-                    excluded += 1
-                    continue
-                if g.kept_asset_id is None:
-                    # Unresolved duplicate group: pick lowest asset id deterministically or keep first
+                if is_resolved(g):
+                    if a.id not in get_kept_ids(g):
+                        excluded += 1
+                        continue
+                else:
+                    # Unresolved duplicate group: pick lowest asset id deterministically
                     members = (
                         s.query(Asset.id)
                         .filter(Asset.dup_group_id == g.id)
@@ -89,10 +101,18 @@ def build_copy_plan(
             # Map each media file to its own {format} subfolder
             primary_dir: Path | None = None
             for f in media:
-                toks = asset_tokens(a, ext_of(f.path), event=ev, format_map=settings.format_map)
-                segs = [
-                    sanitize_segment(seg) for seg in render_template(settings.folder_template, toks)
-                ]
+                src_ctx: str | None = None
+                if need_path_labels:
+                    rel_dir = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
+                    src_ctx = path_labels.get(rel_dir)
+                toks = asset_tokens(
+                    a,
+                    ext_of(f.path),
+                    event=ev,
+                    format_map=settings.format_map,
+                    source_context=src_ctx,
+                )
+                segs = [sanitize_segment(seg) for seg in render_template(tpl, toks)]
                 dest_dir = target_root.joinpath(*segs)
                 if primary_dir is None:
                     primary_dir = dest_dir

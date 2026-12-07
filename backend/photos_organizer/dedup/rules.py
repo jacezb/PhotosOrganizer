@@ -60,6 +60,20 @@ class DupRuleConfig(BaseModel):
     preferred_folders: list[str] = []
 
 
+def is_resolved(g: DupGroup) -> bool:
+    """Return True if the group has been resolved (including resolved with 0 kept)."""
+    return g.kept_asset_ids_json is not None or g.kept_asset_id is not None
+
+
+def get_kept_ids(g: DupGroup) -> set[int]:
+    """Return the set of kept asset IDs for a DupGroup (supports 0, 1, or multiple)."""
+    if g.kept_asset_ids_json is not None:
+        return {int(x) for x in json.loads(g.kept_asset_ids_json)}
+    if g.kept_asset_id is not None:
+        return {g.kept_asset_id}
+    return set()
+
+
 def _expand_applies_to(raw: list[str]) -> set[str]:
     out: set[str] = set()
     for item in raw:
@@ -162,7 +176,9 @@ def apply_rules(sf: sessionmaker[Session], *, only_pending: bool = True) -> int:
                     crit = [Criterion(c) for c in raw_crit]
                     fmts = DEFAULT_FORMAT_ORDER
                     folders = []
-                grp.kept_asset_id = suggest_keeper(members, crit, fmts, folders)
+                winner = suggest_keeper(members, crit, fmts, folders)
+                grp.kept_asset_id = winner
+                grp.kept_asset_ids_json = json.dumps([winner])
                 grp.status = "auto"
                 grp.rule_id = r.id
                 resolved += 1

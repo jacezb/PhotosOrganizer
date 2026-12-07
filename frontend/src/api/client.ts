@@ -61,6 +61,13 @@ export interface SearchHit {
   description: string;
 }
 
+export interface PathLabelRow {
+  rel_dir: string;
+  file_count: number;
+  label: string | null;
+  origin: string;
+}
+
 export interface OrganizePreview {
   target_dir: string;
   folder_template: string;
@@ -109,6 +116,7 @@ export interface DupGroup {
   kind: DupKind;
   status: "pending" | "auto" | "manual";
   kept_asset_id: number | null;
+  kept_asset_ids: number[];
   suggested_asset_id: number | null;
   rule_id: number | null;
   members: Asset[];
@@ -182,7 +190,7 @@ export const api = {
   },
   resolveDuplicate: (
     groupId: number,
-    kept_asset_id: number,
+    kept_asset_ids: number[],
     remember_rule?: {
       name: string;
       applies_to: string[];
@@ -192,7 +200,7 @@ export const api = {
   ) =>
     request<{ status: string; rule_id: number | null; auto_resolved: number }>(
       `/api/duplicates/${groupId}/resolve`,
-      { method: "POST", body: JSON.stringify({ kept_asset_id, remember_rule }) },
+      { method: "POST", body: JSON.stringify({ kept_asset_ids, remember_rule }) },
     ),
   undoDuplicate: (groupId: number) =>
     request<{ status: string }>(`/api/duplicates/${groupId}/undo`, { method: "POST" }),
@@ -240,6 +248,8 @@ export const api = {
     request<{
       target_dir: string | null;
       folder_template: string;
+      use_source_path_context: boolean;
+      source_path_position: "before_format" | "after_format";
       format_map: Record<string, string>;
       nominatim_enabled: boolean;
       embedding_model: string;
@@ -275,10 +285,17 @@ export const api = {
   previewOrganize: (body?: {
     target_dir?: string;
     folder_template?: string;
+    use_source_path_context?: boolean;
   }) =>
     request<OrganizePreview>("/api/organize/preview", {
       method: "POST",
       body: JSON.stringify(body ?? {}),
     }),
   executeOrganize: () => request<{ id: number }>("/api/organize/execute", { method: "POST" }),
+  listPathLabels: () => request<PathLabelRow[]>("/api/path-labels"),
+  updatePathLabel: (rel_dir: string, label: string | null) =>
+    request<{ rel_dir: string; label: string | null; origin: string }>("/api/path-labels", {
+      method: "PATCH",
+      body: JSON.stringify({ rel_dir, label }),
+    }),
 };

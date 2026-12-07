@@ -26,6 +26,21 @@ class LocationGuess(BaseModel):
     reasoning: str = Field("", description="Short explanation for the UI tooltip.")
 
 
+class PathLabelItem(BaseModel):
+    rel_dir: str = Field(..., description="Exact relative directory path from the input list.")
+    label: str | None = Field(
+        None,
+        description=(
+            "Concise meaningful English folder label (event, trip, subject, sub-location), "
+            "or null if the path has only generic/camera/date/format segments."
+        ),
+    )
+
+
+class PathLabelBatch(BaseModel):
+    items: list[PathLabelItem]
+
+
 class VisionProvider(Protocol):
     name: str
     model: str
@@ -33,6 +48,8 @@ class VisionProvider(Protocol):
     async def describe_location(
         self, images: list[bytes], hints: dict[str, object]
     ) -> LocationGuess: ...
+
+    async def extract_path_labels(self, paths: list[str]) -> dict[str, str | None]: ...
 
 
 def build_prompt(hints: dict[str, object]) -> str:
@@ -46,6 +63,23 @@ def build_prompt(hints: dict[str, object]) -> str:
         "and set a lower confidence score (0.0 to 1.0).\n"
         "3. Provide a clear 1-3 sentence scene_description and useful search tags.\n"
         f"Context hints:\n{hint_text}\n"
+        "Return ONLY valid JSON matching the requested schema."
+    )
+
+
+def build_path_prompt(paths: list[str]) -> str:
+    listed = "\n".join(f"- {p}" for p in paths)
+    return (
+        "Extract the meaningful human-readable context (event, occasion, trip name, subject, "
+        "or sub-location) from each relative photo folder path below.\n"
+        "Rules:\n"
+        "1. Ignore generic camera/OS/app/backup/format folders (e.g. DCIM, 100PENTX, Camera, "
+        "Camera Roll, Pictures, Photos, Backup, New Folder, WhatsApp, JPG, RAW, PEF) and pure "
+        "dates/years/months.\n"
+        "2. Return a concise, filesystem-safe ENGLISH label (preserving proper names), or null if "
+        "no meaningful part exists.\n"
+        "3. Return one item per input path with the exact rel_dir.\n"
+        f"Paths:\n{listed}\n"
         "Return ONLY valid JSON matching the requested schema."
     )
 
@@ -76,3 +110,19 @@ class MockVisionProvider:
     ) -> LocationGuess:
         self.calls += 1
         return self._fixed
+
+    async def extract_path_labels(self, paths: list[str]) -> dict[str, str | None]:
+        self.calls += 1
+        noise = {"dcim", "camera", "backup", "pictures", "photos", "raw", "jpg", "jpeg", "videos"}
+        out: dict[str, str | None] = {}
+        for p in paths:
+            parts = [
+                seg.replace("_", " ").strip()
+                for seg in p.replace("\\", "/").split("/")
+                if seg
+                and seg.lower() not in noise
+                and not seg.isdigit()
+                and not seg.lower().startswith("100")
+            ]
+            out[p] = " - ".join(parts) if parts else None
+        return out

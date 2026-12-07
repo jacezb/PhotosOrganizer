@@ -45,14 +45,16 @@ def compute_signature(img: Image.Image) -> ImageSignature:
 def compare_signatures(a: ImageSignature, b: ImageSignature) -> tuple[float, float]:
     """Return (geometry_similarity, rgb_mae).
 
-    - geometry_similarity in [-1, 1]: max of grayscale ZNCC and Sobel edge correlation.
-      High (~0.75..1.0) when geometry matches (even under brightness/contrast/B&W/filter edits);
-      low when cropped, flipped, shifted, or from a different scene.
+    - geometry_similarity in [-1, 1]: min(grayscale ZNCC, Sobel edge correlation).
+      Both overall luminance layout AND structural edges must align at the same (x, y)
+      coordinates. Graphical edits (brightness, contrast, B&W, filters) preserve both;
+      different photos with similar coarse lighting (e.g. sky over ground) fail edge
+      correlation, and crops/flips fail both.
     - rgb_mae in [0, 255]: mean absolute pixel difference across RGB channels.
       Low (< ~12) for format conversion, recompression, or resizing; higher for color/exposure edits.
     """
     zncc = float(np.sum(a.gray_norm * b.gray_norm))
     edge_corr = float(np.sum(a.edges_norm * b.edges_norm))
-    geom_sim = max(zncc, edge_corr)
+    geom_sim = min(zncc, edge_corr)
     rgb_mae = float(np.mean(np.abs(a.rgb.astype(np.float32) - b.rgb.astype(np.float32))))
     return geom_sim, rgb_mae

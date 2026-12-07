@@ -201,6 +201,30 @@
         "title": "MergeBody",
         "type": "object"
       },
+      "PathLabelPatch": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "rel_dir": {
+            "title": "Rel Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rel_dir"
+        ],
+        "title": "PathLabelPatch",
+        "type": "object"
+      },
       "PreviewRequest": {
         "properties": {
           "folder_template": {
@@ -224,6 +248,17 @@
               }
             ],
             "title": "Target Dir"
+          },
+          "use_source_path_context": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Source Path Context"
           }
         },
         "title": "PreviewRequest",
@@ -232,8 +267,29 @@
       "ResolveBody": {
         "properties": {
           "kept_asset_id": {
-            "title": "Kept Asset Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Asset Id"
+          },
+          "kept_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Asset Ids"
           },
           "remember_rule": {
             "anyOf": [
@@ -246,9 +302,6 @@
             ]
           }
         },
-        "required": [
-          "kept_asset_id"
-        ],
         "title": "ResolveBody",
         "type": "object"
       },
@@ -345,6 +398,17 @@
             ],
             "title": "Nominatim Enabled"
           },
+          "source_path_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Path Position"
+          },
           "target_dir": {
             "anyOf": [
               {
@@ -355,6 +419,17 @@
               }
             ],
             "title": "Target Dir"
+          },
+          "use_source_path_context": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Source Path Context"
           }
         },
         "title": "SettingsPatch",
@@ -1361,6 +1436,73 @@
         "summary": "Preview Organize",
         "tags": [
           "organize"
+        ]
+      }
+    },
+    "/api/path-labels": {
+      "get": {
+        "operationId": "list_path_labels_api_path_labels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Path Labels Api Path Labels Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Path Labels",
+        "tags": [
+          "llm"
+        ]
+      },
+      "patch": {
+        "operationId": "update_path_label_api_path_labels_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathLabelPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Path Label Api Path Labels Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Path Label",
+        "tags": [
+          "llm"
         ]
       }
     },

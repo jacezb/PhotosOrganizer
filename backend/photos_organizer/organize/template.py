@@ -24,6 +24,7 @@ def asset_tokens(
     *,
     event: EventGroup | None = None,
     format_map: dict[str, str] | None = None,
+    source_context: str | None = None,
 ) -> dict[str, Any]:
     dt = a.taken_at
     landmark = None
@@ -54,6 +55,7 @@ def asset_tokens(
         "event_name": f"Event {event.id}" if event else None,
         "camera": a.camera,
         "media_type": a.media_kind,
+        "source_context": source_context,
         "format": resolve_format(file_ext, format_map),
     }
 
@@ -101,3 +103,20 @@ def render_template(template: str, tokens: dict[str, Any]) -> list[str]:
 def template_ends_with_format(template: str) -> bool:
     parts = [p.strip() for p in template.replace("\\", "/").split("/") if p.strip()]
     return bool(parts) and parts[-1] == "{format}"
+
+
+def effective_template(
+    template: str,
+    *,
+    use_source_path_context: bool = False,
+    position: str = "before_format",
+) -> str:
+    """Append {source_context} when enabled and not already present in template."""
+    if not use_source_path_context or "{source_context}" in template:
+        return template
+    parts = [p.strip() for p in template.replace("\\", "/").split("/") if p.strip()]
+    if position == "before_format" and parts and parts[-1] == "{format}":
+        parts = parts[:-1] + ["{source_context}", "{format}"]
+    else:
+        parts = parts + ["{source_context}"]
+    return "/".join(parts)

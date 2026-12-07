@@ -26,6 +26,7 @@ from photos_organizer.jobs.pipeline import (
     make_index_job,
     make_llm_job,
     make_organize_job,
+    make_path_labels_job,
     make_scan_job,
 )
 from photos_organizer.jobs.runner import JobRunner
@@ -44,6 +45,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.runner.register("dedup", make_dedup_job(settings, app.state.session_factory))
     app.state.runner.register("events", make_events_job(settings, app.state.session_factory))
     app.state.runner.register("llm", make_llm_job(settings, app.state.session_factory))
+    app.state.runner.register(
+        "path_labels", make_path_labels_job(settings, app.state.session_factory)
+    )
+    app.state.runner.register("path_labels", make_path_labels_job(settings, app.state.session_factory))
     app.state.runner.register("index", make_index_job(settings, engine, app.state.session_factory))
     app.state.runner.register("organize", make_organize_job(settings, app.state.session_factory))
 

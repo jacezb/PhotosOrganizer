@@ -19,6 +19,7 @@ from photos_organizer.dedup.rules import (
     Criterion,
     DupRuleConfig,
     apply_rules,
+    get_kept_ids,
     suggest_keeper,
 )
 from photos_organizer.reports.duplicates import (
@@ -41,7 +42,8 @@ def _settings(request: Request) -> Settings:
 
 
 class ResolveBody(BaseModel):
-    kept_asset_id: int
+    kept_asset_id: int | None = None
+    kept_asset_ids: list[int] | None = None
     remember_rule: DupRuleConfig | None = None
 
 
@@ -75,6 +77,7 @@ def list_duplicates(
                     "kind": g.kind,
                     "status": g.status,
                     "kept_asset_id": g.kept_asset_id,
+                    "kept_asset_ids": sorted(get_kept_ids(g)),
                     "suggested_asset_id": suggested,
                     "rule_id": g.rule_id,
                     "members": [asset_dict(a, files) for a, files in members_with_files],
@@ -90,9 +93,16 @@ def resolve_duplicate(group_id: int, body: ResolveBody, request: Request) -> dic
         if g is None:
             raise HTTPException(404, "Group not found")
         member_ids = {a.id for a in s.query(Asset).filter(Asset.dup_group_id == group_id).all()}
-        if body.kept_asset_id not in member_ids:
-            raise HTTPException(422, "kept_asset_id is not a member of this group")
-        g.kept_asset_id = body.kept_asset_id
+        if body.kept_asset_ids is not None:
+            ids = list(dict.fromkeys(body.kept_asset_ids))
+        elif body.kept_asset_id is not None:
+            ids = [body.kept_asset_id]
+        else:
+            raise HTTPException(422, "Provide kept_asset_ids or kept_asset_id")
+        if any(x not in member_ids for x in ids):
+            raise HTTPException(422, "kept_asset_ids must be a subset of group members")
+        g.kept_asset_id = ids[0] if ids else None
+        g.kept_asset_ids_json = json.dumps(ids)
         g.status = "manual"
         g.rule_id = None
         rule_id: int | None = None
@@ -128,6 +138,7 @@ def undo_duplicate(group_id: int, request: Request) -> dict[str, str]:
         if g is None:
             raise HTTPException(404, "Group not found")
         g.kept_asset_id = None
+        g.kept_asset_ids_json = None
         g.status = "pending"
         g.rule_id = None
         s.commit()

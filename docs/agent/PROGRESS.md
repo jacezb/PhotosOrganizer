@@ -78,6 +78,12 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-07 – Optional LLM source-path extraction
+- Added `use_source_path_context` / `source_path_position` in `config.py`, `PathLabelCache` model, `extract_path_labels` across Gemini/OpenAI/Ollama/Mock providers, `llm/path_labels.py`, `{source_context}` template token, `"path_labels"` job, `/api/path-labels` endpoints, and Organize/Settings UI controls.
+
+### 2026-12-07 – Multi-keep & skip-all duplicate selection
+- Added `dup_group.kept_asset_ids_json` (with auto-migration in `init_db`), `get_kept_ids`, `is_resolved`, multi-ID & empty `kept_asset_ids` in `/api/duplicates/{id}/resolve`, planner/reports support, and multi-select checkboxes + "Keep all" + "Skip all" in `DuplicatesPage.tsx`.
+
 ### 2026-12-04 – Configurable duplicate criteria (ADR 0005)
 - Replaced `exact|resized|similar` with 4 configurable `DupKind` criteria (`exact_binary`, `different_format`, `different_resolution`, `graphical_adjusted`).
 - Added `dedup/compare.py` (64×64 ZNCC + Sobel edge correlation + RGB MAE) to separate graphical edits from geometrical edits (crops/flips rejected).

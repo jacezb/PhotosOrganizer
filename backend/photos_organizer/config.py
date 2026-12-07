@@ -54,10 +54,11 @@ class DedupSettings(BaseModel):
         description="Which duplication criteria are active when grouping duplicates.",
     )
     phash_max_distance: int = Field(
-        14, description="Max pHash Hamming distance for candidate visual matches."
+        10, description="Max pHash Hamming distance for candidate visual matches."
     )
     geometry_min_similarity: float = Field(
-        0.75, description="Min edge/ZNCC alignment similarity (rejects crops and flips)."
+        0.65,
+        description="Min ZNCC and edge correlation (rejects crops, flips, and different scenes).",
     )
     content_max_rgb_mae: float = Field(
         12.0, description="Max 64x64 RGB MAE (0..255) for unedited format/resolution matches."
@@ -86,6 +87,14 @@ class Settings(BaseSettings):
     port: int = Field(8765, description="Server port.")
     target_dir: Path | None = Field(None, description="Root folder of the new structure.")
     folder_template: str = Field(DEFAULT_TEMPLATE, description="Target folder template.")
+    use_source_path_context: bool = Field(
+        False,
+        description="Extract meaningful source-path folder labels via LLM for destination folders.",
+    )
+    source_path_position: Literal["before_format", "after_format"] = Field(
+        "before_format",
+        description="Where to place {source_context} when auto-appended to the template.",
+    )
     format_map: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_FORMAT_MAP),
         description="Extension (lower case) to {format} folder name; others upper-cased.",

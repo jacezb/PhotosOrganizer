@@ -36,6 +36,9 @@ def make_engine(db_path: Path | str) -> Engine:
 def init_db(engine: Engine) -> None:
     Base.metadata.create_all(engine)
     with engine.begin() as conn:
+        cols = {row[1] for row in conn.execute(text("PRAGMA table_info(dup_group)")).fetchall()}
+        if "kept_asset_ids_json" not in cols:
+            conn.execute(text("ALTER TABLE dup_group ADD COLUMN kept_asset_ids_json TEXT"))
         conn.execute(
             text(
                 f"CREATE VIRTUAL TABLE IF NOT EXISTS vec_descriptions "

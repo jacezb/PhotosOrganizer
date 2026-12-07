@@ -29,6 +29,7 @@ def _settings(request: Request) -> Settings:
 class PreviewRequest(BaseModel):
     target_dir: str | None = None
     folder_template: str | None = None
+    use_source_path_context: bool | None = None
 
 
 @router.post("/preview")
@@ -39,6 +40,8 @@ def preview_organize(body: PreviewRequest, request: Request) -> dict[str, object
         effective.target_dir = Path(body.target_dir)
     if body.folder_template:
         effective.folder_template = body.folder_template
+    if body.use_source_path_context is not None:
+        effective.use_source_path_context = body.use_source_path_context
     if effective.target_dir is None:
         raise HTTPException(422, "target_dir is not set (configure it in Settings or pass it)")
 

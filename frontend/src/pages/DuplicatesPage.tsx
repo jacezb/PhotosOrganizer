@@ -51,7 +51,7 @@ export function DuplicatesPage() {
     "different_resolution",
   ]);
   const [index, setIndex] = useState(0);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [ruleName, setRuleName] = useState("Prefer best quality");
   const [ruleAppliesTo, setRuleAppliesTo] = useState<string[]>([
@@ -93,13 +93,22 @@ export function DuplicatesPage() {
 
   useEffect(() => {
     if (current) {
-      setSelectedId(
-        current.kept_asset_id ?? current.suggested_asset_id ?? current.members[0]?.id ?? null,
-      );
+      if (current.status !== "pending" && current.kept_asset_ids) {
+        setSelectedIds(current.kept_asset_ids);
+      } else {
+        const def = current.kept_asset_id ?? current.suggested_asset_id ?? current.members[0]?.id;
+        setSelectedIds(def != null ? [def] : []);
+      }
     } else {
-      setSelectedId(null);
+      setSelectedIds([]);
     }
   }, [current?.id]);
+
+  const toggleSelected = useCallback((id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  }, []);
 
   const startDedup = useMutation({
     mutationFn: async () => {
@@ -115,9 +124,9 @@ export function DuplicatesPage() {
   const resolve = useMutation({
     mutationFn: (args: {
       groupId: number;
-      keptId: number;
+      keptIds: number[];
       remember?: { name: string; applies_to: string[]; criteria: string[]; auto_apply: boolean };
-    }) => api.resolveDuplicate(args.groupId, args.keptId, args.remember),
+    }) => api.resolveDuplicate(args.groupId, args.keptIds, args.remember),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["duplicates"] });
       qc.invalidateQueries({ queryKey: ["rules"] });
@@ -142,21 +151,23 @@ export function DuplicatesPage() {
   });
 
   const confirmCurrent = useCallback(() => {
-    if (!current || selectedId == null) return;
-    resolve.mutate({ groupId: current.id, keptId: selectedId });
-  }, [current, selectedId, resolve]);
+    if (!current) return;
+    resolve.mutate({ groupId: current.id, keptIds: selectedIds });
+  }, [current, selectedIds, resolve]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (ruleModalOpen || !current) return;
       if (e.key === "ArrowRight") {
-        const idx = current.members.findIndex((m) => m.id === selectedId);
+        const cur = selectedIds[0];
+        const idx = current.members.findIndex((m) => m.id === cur);
         const next = current.members[(idx + 1) % current.members.length];
-        if (next) setSelectedId(next.id);
+        if (next) setSelectedIds([next.id]);
       } else if (e.key === "ArrowLeft") {
-        const idx = current.members.findIndex((m) => m.id === selectedId);
+        const cur = selectedIds[0];
+        const idx = current.members.findIndex((m) => m.id === cur);
         const prev = current.members[(idx - 1 + current.members.length) % current.members.length];
-        if (prev) setSelectedId(prev.id);
+        if (prev) setSelectedIds([prev.id]);
       } else if (e.key === "Enter") {
         confirmCurrent();
       } else if (e.key.toLowerCase() === "s") {
@@ -165,7 +176,7 @@ export function DuplicatesPage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ruleModalOpen, current, selectedId, confirmCurrent, items.length]);
+  }, [ruleModalOpen, current, selectedIds, confirmCurrent, items.length]);
 
   return (
     <Stack>
@@ -270,7 +281,7 @@ export function DuplicatesPage() {
 
           <SimpleGrid cols={{ base: 1, sm: 2, lg: Math.min(3, current.members.length) }}>
             {current.members.map((m) => {
-              const isSelected = m.id === selectedId;
+              const isSelected = selectedIds.includes(m.id);
               const isSuggested = m.id === current.suggested_asset_id;
               const totalSize = m.files.reduce((acc, f) => acc + f.size, 0);
               return (
@@ -283,7 +294,7 @@ export function DuplicatesPage() {
                     borderColor: isSelected ? "var(--mantine-color-blue-6)" : undefined,
                     borderWidth: isSelected ? 2 : 1,
                   }}
-                  onClick={() => setSelectedId(m.id)}
+                  onClick={() => toggleSelected(m.id)}
                 >
                   <Card.Section>
                     <img
@@ -294,9 +305,16 @@ export function DuplicatesPage() {
                   </Card.Section>
                   <Stack gap={4} mt="sm">
                     <Group justify="space-between">
-                      <Badge color={isSelected ? "blue" : "gray"}>
-                        {isSelected ? "Keep this copy" : "Duplicate"}
-                      </Badge>
+                      <Checkbox
+                        checked={isSelected}
+                        onChange={() => toggleSelected(m.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        label={
+                          <Badge color={isSelected ? "blue" : "gray"}>
+                            {isSelected ? "Keep this copy" : "Exclude"}
+                          </Badge>
+                        }
+                      />
                       {isSuggested && (
                         <Badge color="green" variant="light">
                           Suggested
@@ -323,12 +341,43 @@ export function DuplicatesPage() {
           </SimpleGrid>
 
           <Group>
-            <Button onClick={confirmCurrent} disabled={selectedId == null} loading={resolve.isPending}>
-              Keep selected (Enter)
+            <Button
+              onClick={confirmCurrent}
+              color={selectedIds.length === 0 ? "orange" : "blue"}
+              loading={resolve.isPending}
+            >
+              {selectedIds.length === 0
+                ? "Skip all (exclude from organized) (Enter)"
+                : `Keep selected (${selectedIds.length}) (Enter)`}
+            </Button>
+            <Button
+              variant="default"
+              loading={resolve.isPending}
+              onClick={() =>
+                resolve.mutate({
+                  groupId: current.id,
+                  keptIds: current.members.map((m) => m.id),
+                })
+              }
+            >
+              Keep all ({current.members.length})
+            </Button>
+            <Button
+              variant="outline"
+              color="orange"
+              loading={resolve.isPending}
+              onClick={() =>
+                resolve.mutate({
+                  groupId: current.id,
+                  keptIds: [],
+                })
+              }
+            >
+              Skip all
             </Button>
             <Button
               variant="light"
-              disabled={selectedId == null}
+              disabled={selectedIds.length === 0}
               onClick={() => setRuleModalOpen(true)}
             >
               Keep &amp; remember as rule…
@@ -372,11 +421,11 @@ export function DuplicatesPage() {
           />
           <Button
             onClick={() => {
-              if (!current || selectedId == null) return;
+              if (!current || selectedIds.length === 0) return;
               resolve.mutate(
                 {
                   groupId: current.id,
-                  keptId: selectedId,
+                  keptIds: selectedIds,
                   remember: {
                     name: ruleName || "Custom rule",
                     applies_to: ruleAppliesTo.length ? ruleAppliesTo : [current.kind],

@@ -18,6 +18,7 @@ from photos_organizer.organize.planner import build_copy_plan
 from photos_organizer.organize.sanitize import resolve_collision, sanitize_segment
 from photos_organizer.organize.template import (
     asset_tokens,
+    effective_template,
     render_template,
     resolve_format,
     template_ends_with_format,
@@ -54,6 +55,21 @@ def test_template_rendering_and_format_last_level() -> None:
     empty = Asset()
     segs_empty = render_template(DEFAULT_TEMPLATE, asset_tokens(empty, "heif"))
     assert segs_empty == ["Unknown date", "Unknown location", "Other", "HEIC"]
+
+    # Source path context token: inserted before {format} when enabled, omitted when None
+    tpl_ctx = effective_template(
+        DEFAULT_TEMPLATE, use_source_path_context=True, position="before_format"
+    )
+    assert template_ends_with_format(tpl_ctx)
+    assert render_template(tpl_ctx, asset_tokens(a, "pef", source_context="Anna Wedding")) == [
+        "2024",
+        "07",
+        "Poland",
+        "Krakow - Wawel Castle",
+        "Anna Wedding",
+        "PEF",
+    ]
+    assert render_template(tpl_ctx, asset_tokens(a, "pef", source_context=None)) == segs_pef
 
 
 def test_windows_sanitization_and_collisions(tmp_path: Path) -> None:

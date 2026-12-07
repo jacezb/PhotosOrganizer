@@ -14,7 +14,7 @@ PhotosOrganizer is a local web application that scans your photo and video folde
 1. **Sources:** Add one or more folders containing photos/videos (JPEG, PNG, HEIC, RAW incl. PEF/DNG/CR2/NEF/ARW, MP4/MOV). Click **Scan all folders**.
    - At the end of every scan, an **originals inventory** (`originals_inventory.csv`) and a PowerShell backup script (`move_originals_to_backup.ps1`) are generated. Download them from the **Library** page.
 2. **Duplicates:** Open **Duplicates** (or **Settings**), choose which duplication criteria should be active (**Exact binary match**, **Different binary format**, **Different resolution**, **Graphical adjustments** — crops/flips are always excluded), and click **Find duplicates**.
-   - Review groups side-by-side (`←`/`→` to pick, `Enter` to confirm, `S` to skip).
+   - Review groups side-by-side (`←`/`→` to pick, `Enter` to confirm, `S` to skip). You can check **more than one** version (or click **Keep all**) to keep multiple versions, or click **Skip all** (keep 0) to exclude every copy in the group from the organized folder.
    - Click **Keep & remember as rule…** to save your criteria (e.g. highest resolution → preferred format → has GPS) and auto-resolve matching pending groups.
    - Download the duplicates report in **CSV**, **XLSX**, or **HTML**.
 3. **Events & Locations:** Open **Events** and click **Group events & geocode**.
@@ -23,6 +23,6 @@ PhotosOrganizer is a local web application that scans your photo and video folde
    - For groups without GPS, configure your LLM provider (Gemini, OpenAI, or local Ollama) and API key in **Settings**, then click **Ask AI** on the **Events** page. Only 1–3 representative photos per group are sent (downscaled, EXIF stripped).
    - You can manually edit any group's location, split a group, or click **Ask AI again**.
 4. **Search:** Open **Search**, click **Build / refresh search index**, and query by description, landmark, country, or media type.
-5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{year}/{month:02}/{country|"Unknown location"}/{city|region|natural_area|"Other"}{" - " + landmark?}/{format}`), click **Preview folder tree**, and then **Copy files to target**.
+5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{year}/{month:02}/{country|"Unknown location"}/{city|region|natural_area|"Other"}{" - " + landmark?}/{format}`), optionally enable **Use LLM to extract meaningful parts of source paths** (click **Extract source-path labels (AI)** and review/edit any label), click **Preview folder tree**, and then **Copy files to target**.
    - A `manifest.csv` mapping every original path to its verified copy is written in the target folder.
    - After verifying the organized output, you can optionally run `move_originals_to_backup.ps1 -DryRun` to preview moving originals into a single backup directory.
