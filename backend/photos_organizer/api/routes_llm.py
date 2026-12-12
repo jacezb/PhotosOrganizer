@@ -28,9 +28,14 @@ def _settings(request: Request) -> Settings:
 class SettingsPatch(BaseModel):
     target_dir: str | None = None
     folder_template: str | None = None
+    rename_files: bool | None = None
+    filename_template: str | None = None
     use_source_path_context: bool | None = None
     source_path_position: str | None = None
     nominatim_enabled: bool | None = None
+    grouping_max_gap_days: float | None = None
+    grouping_by_meaningful_folder: bool | None = None
+    grouping_use_event_start_date: bool | None = None
     llm_provider: str | None = None
     llm_model: str | None = None
     max_requests_per_run: int | None = None
@@ -73,11 +78,14 @@ def get_settings(request: Request) -> dict[str, object]:
     return {
         "target_dir": str(s.target_dir) if s.target_dir else None,
         "folder_template": s.folder_template,
+        "rename_files": s.rename_files,
+        "filename_template": s.filename_template,
         "use_source_path_context": s.use_source_path_context,
         "source_path_position": s.source_path_position,
         "format_map": s.format_map,
         "nominatim_enabled": s.nominatim_enabled,
         "embedding_model": s.embedding_model,
+        "grouping": s.grouping.model_dump(),
         "dedup": {
             "enabled_criteria": [str(k) for k in s.dedup.enabled_criteria],
             "phash_max_distance": s.dedup.phash_max_distance,
@@ -102,12 +110,22 @@ def update_settings(body: SettingsPatch, request: Request) -> dict[str, object]:
         s.target_dir = Path(body.target_dir) if body.target_dir else None
     if body.folder_template is not None:
         s.folder_template = body.folder_template
+    if body.rename_files is not None:
+        s.rename_files = body.rename_files
+    if body.filename_template is not None:
+        s.filename_template = body.filename_template
     if body.use_source_path_context is not None:
         s.use_source_path_context = body.use_source_path_context
     if body.source_path_position in ("before_format", "after_format"):
         s.source_path_position = body.source_path_position  # type: ignore[assignment]
     if body.nominatim_enabled is not None:
         s.nominatim_enabled = body.nominatim_enabled
+    if body.grouping_max_gap_days is not None:
+        s.grouping.max_gap_days = body.grouping_max_gap_days
+    if body.grouping_by_meaningful_folder is not None:
+        s.grouping.group_by_meaningful_folder = body.grouping_by_meaningful_folder
+    if body.grouping_use_event_start_date is not None:
+        s.grouping.use_event_start_date = body.grouping_use_event_start_date
     if body.llm_provider is not None:
         s.llm.provider = body.llm_provider  # type: ignore[assignment]
     if body.llm_model is not None:

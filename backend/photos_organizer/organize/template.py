@@ -8,6 +8,7 @@ from typing import Any
 
 from photos_organizer.config import DEFAULT_FORMAT_MAP
 from photos_organizer.db.models import Asset, EventGroup
+from photos_organizer.organize.sanitize import sanitize_segment
 
 _EXPR_RE = re.compile(r"\{([^{}]+)\}")
 
@@ -25,8 +26,11 @@ def asset_tokens(
     event: EventGroup | None = None,
     format_map: dict[str, str] | None = None,
     source_context: str | None = None,
+    orig_stem: str | None = None,
+    use_event_start_date: bool = True,
 ) -> dict[str, Any]:
-    dt = a.taken_at
+    folder_dt = event.start if (use_event_start_date and event and event.start) else a.taken_at
+    shot_dt = a.taken_at
     landmark = None
     natural_area = None
     district = None
@@ -41,18 +45,21 @@ def asset_tokens(
         landmark = a.place
 
     return {
-        "year": dt.year if dt else "Unknown date",
-        "month": dt.month if dt else "",
-        "month_name": month_name[dt.month] if dt else "",
-        "day": dt.day if dt else "",
-        "date": dt.strftime("%Y-%m-%d") if dt else "Unknown date",
+        "year": folder_dt.year if folder_dt else "Unknown date",
+        "month": folder_dt.month if folder_dt else "",
+        "month_name": month_name[folder_dt.month] if folder_dt else "",
+        "day": folder_dt.day if folder_dt else "",
+        "date": folder_dt.strftime("%Y-%m-%d") if folder_dt else "Unknown date",
+        "date_compact": shot_dt.strftime("%Y%m%d") if shot_dt else "undated",
+        "time_compact": shot_dt.strftime("%H%M%S") if shot_dt else "",
+        "orig_stem": orig_stem,
         "country": a.country,
         "region": a.region,
         "city": a.city,
         "district": district,
         "landmark": landmark,
         "natural_area": natural_area,
-        "event_name": f"Event {event.id}" if event else None,
+        "event_name": event.name if (event and event.name) else None,
         "camera": a.camera,
         "media_type": a.media_kind,
         "source_context": source_context,
@@ -120,3 +127,12 @@ def effective_template(
     else:
         parts = parts + ["{source_context}"]
     return "/".join(parts)
+
+
+def render_filename(template: str, tokens: dict[str, Any], suffix: str) -> str:
+    """Render a filename pattern (without extension), collapsing empty tokens cleanly."""
+    raw = _EXPR_RE.sub(lambda m: _eval_expr(m.group(1), tokens), template)
+    raw = re.sub(r"_+", "_", raw).strip(" _-")
+    raw = re.sub(r"\s+", "_", raw)
+    stem = sanitize_segment(raw, fallback=tokens.get("orig_stem") or "file")
+    return f"{stem}{suffix}"

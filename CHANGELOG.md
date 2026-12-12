@@ -25,6 +25,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 ### Added
 - Multi-keep & skip-all support in duplicate review: users can select 0, 1, or multiple versions (**Skip all** / **Keep all**) in a duplicate group, persisted in `dup_group.kept_asset_ids_json` and honoured by the copy planner and reports.
 - Optional LLM source-path extraction (`use_source_path_context`): batches unique relative source folders into text-only LLM requests, caches in `path_label_cache`, supports manual overrides, and inserts `{source_context}` before `{format}`.
+- Previous-group history in duplicate review (`GET /api/duplicates/{id}`, **Previous (P)** / `Backspace`, **Back to previous group**) so users can return to recently resolved groups.
+- Improved event grouping (`events/folder_key.py`, date-indexed `max_gap_days=3` Union-Find, `EventGroup.name`, `folder_name` LLM hint, `use_event_start_date`, 72h GPS propagation), multi-group merge (`POST /api/events/merge` + Events UI checkboxes), and optional chronological + place filename renaming (`rename_files`, `filename_template`).
 
 ### Changed
 - Configurable 4-criterion duplicate detection (`exact_binary`, `different_format`, `different_resolution`,

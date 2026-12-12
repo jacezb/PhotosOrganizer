@@ -78,6 +78,12 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-12 – Improved event grouping, multi-group merge, and filename convention
+- Added `events/folder_key.py`, date-indexed Union-Find (`max_gap_days=3.0`, `group_by_meaningful_folder=True`, `use_event_start_date=True`, `propagation_window_hours=72.0`), `EventGroup.name` (editable + LLM hint), `POST /api/events/merge` + Events UI checkboxes, and optional chronological + place filename renaming (`rename_files`, `filename_template`, `render_filename`).
+
+### 2026-12-07 – Previous-group navigation in Duplicates UI
+- Added `GET /api/duplicates/{group_id}` and a resolved-group history stack in `DuplicatesPage.tsx` (`Previous (P)` / `Backspace` and `Back to previous group` when pending queue empties).
+
 ### 2026-12-07 – Optional LLM source-path extraction
 - Added `use_source_path_context` / `source_path_position` in `config.py`, `PathLabelCache` model, `extract_path_labels` across Gemini/OpenAI/Ollama/Mock providers, `llm/path_labels.py`, `{source_context}` template token, `"path_labels"` job, `/api/path-labels` endpoints, and Organize/Settings UI controls.
 

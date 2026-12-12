@@ -162,6 +162,17 @@
             ],
             "title": "Country"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "place": {
             "anyOf": [
               {
@@ -201,6 +212,33 @@
         "title": "MergeBody",
         "type": "object"
       },
+      "MergeManyBody": {
+        "properties": {
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "target_group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Group Id"
+          }
+        },
+        "required": [
+          "group_ids"
+        ],
+        "title": "MergeManyBody",
+        "type": "object"
+      },
       "PathLabelPatch": {
         "properties": {
           "label": {
@@ -227,6 +265,17 @@
       },
       "PreviewRequest": {
         "properties": {
+          "filename_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename Template"
+          },
           "folder_template": {
             "anyOf": [
               {
@@ -237,6 +286,17 @@
               }
             ],
             "title": "Folder Template"
+          },
+          "rename_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename Files"
           },
           "target_dir": {
             "anyOf": [
@@ -343,6 +403,17 @@
             ],
             "title": "Dedup Geometry Min Similarity"
           },
+          "filename_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename Template"
+          },
           "folder_template": {
             "anyOf": [
               {
@@ -353,6 +424,39 @@
               }
             ],
             "title": "Folder Template"
+          },
+          "grouping_by_meaningful_folder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping By Meaningful Folder"
+          },
+          "grouping_max_gap_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping Max Gap Days"
+          },
+          "grouping_use_event_start_date": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping Use Event Start Date"
           },
           "llm_model": {
             "anyOf": [
@@ -397,6 +501,17 @@
               }
             ],
             "title": "Nominatim Enabled"
+          },
+          "rename_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename Files"
           },
           "source_path_position": {
             "anyOf": [
@@ -716,6 +831,50 @@
         ]
       }
     },
+    "/api/duplicates/{group_id}": {
+      "get": {
+        "operationId": "get_duplicate_api_duplicates__group_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Duplicate Api Duplicates  Group Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Duplicate",
+        "tags": [
+          "duplicates"
+        ]
+      }
+    },
     "/api/duplicates/{group_id}/resolve": {
       "post": {
         "operationId": "resolve_duplicate_api_duplicates__group_id__resolve_post",
@@ -882,6 +1041,51 @@
           }
         },
         "summary": "List Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/merge": {
+      "post": {
+        "operationId": "merge_many_events_api_events_merge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeManyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Merge Many Events Api Events Merge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Many Events",
         "tags": [
           "events"
         ]

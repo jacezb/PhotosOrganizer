@@ -38,7 +38,7 @@ A saved rule that auto-resolves duplicate groups. Columns: `id`, `name`, `applie
 `criteria` (JSON ordered list), `auto_apply`.
 
 ### event_group
-Photos taken at the same occasion. Columns: `id`, `start`, `end`, `location_json`, `status`
+Photos taken at the same occasion. Columns: `id`, `name` (meaningful folder name or manual trip name), `start`, `end`, `location_json`, `status`
 (`llm_pending|llm_done|gps|manual`).
 
 ### llm_result

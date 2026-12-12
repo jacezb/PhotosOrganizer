@@ -12,13 +12,16 @@ API keys are stored in the OS keyring (service `photos-organizer`), never in set
 | `port` | `PHOTOS_ORGANIZER_PORT` | `8765` | Server port. |
 | `target_dir` | `PHOTOS_ORGANIZER_TARGET_DIR` | `None` | Root folder of the new structure. |
 | `folder_template` | `PHOTOS_ORGANIZER_FOLDER_TEMPLATE` | `{year}/{month:02}/{country\|"Unknown location"}/{city\|region\|natural_area\|"Other"}{" - " + landmark?}/{format}` | Target folder template. |
+| `rename_files` | `PHOTOS_ORGANIZER_RENAME_FILES` | `False` | Rename copied files using filename_template (originals untouched). |
+| `filename_template` | `PHOTOS_ORGANIZER_FILENAME_TEMPLATE` | `{date_compact}_{time_compact}_{country}_{city\|event_name\|place}_{orig_stem}` | Filename pattern (without extension) when rename_files is enabled. |
 | `use_source_path_context` | `PHOTOS_ORGANIZER_USE_SOURCE_PATH_CONTEXT` | `False` | Extract meaningful source-path folder labels via LLM for destination folders. |
 | `source_path_position` | `PHOTOS_ORGANIZER_SOURCE_PATH_POSITION` | `before_format` | Where to place {source_context} when auto-appended to the template. |
 | `format_map` | `PHOTOS_ORGANIZER_FORMAT_MAP` | `{'jpeg': 'JPG', 'jpg': 'JPG', 'jpe': 'JPG', 'heif': 'HEIC', 'tif': 'TIFF'}` | Extension (lower case) to {format} folder name; others upper-cased. |
-| `grouping.max_gap_hours` | `PHOTOS_ORGANIZER_GROUPING__MAX_GAP_HOURS` | `3.0` | New event group when the time gap exceeds this. |
-| `grouping.camera_gap_minutes` | `PHOTOS_ORGANIZER_GROUPING__CAMERA_GAP_MINUTES` | `30.0` | Split when the camera changes and the gap exceeds this. |
+| `grouping.max_gap_days` | `PHOTOS_ORGANIZER_GROUPING__MAX_GAP_DAYS` | `3.0` | Max day distance between consecutive photos in the same event group. |
+| `grouping.group_by_meaningful_folder` | `PHOTOS_ORGANIZER_GROUPING__GROUP_BY_MEANINGFUL_FOLDER` | `True` | Group photos sharing a meaningful ancestor source folder together. |
+| `grouping.use_event_start_date` | `PHOTOS_ORGANIZER_GROUPING__USE_EVENT_START_DATE` | `True` | Use the event group start date for {year}/{month} so multi-month trips stay in one folder. |
 | `grouping.gps_split_km` | `PHOTOS_ORGANIZER_GROUPING__GPS_SPLIT_KM` | `50.0` | Split a group at GPS jumps larger than this. |
-| `grouping.propagation_window_hours` | `PHOTOS_ORGANIZER_GROUPING__PROPAGATION_WINDOW_HOURS` | `2.0` | Max time distance for copying GPS to untagged photos. |
+| `grouping.propagation_window_hours` | `PHOTOS_ORGANIZER_GROUPING__PROPAGATION_WINDOW_HOURS` | `72.0` | Max time distance for copying GPS to untagged photos. |
 | `dedup.enabled_criteria` | `PHOTOS_ORGANIZER_DEDUP__ENABLED_CRITERIA` | `[<DupKind.EXACT_BINARY: 'exact_binary'>, <DupKind.DIFFERENT_FORMAT: 'different_format'>, <DupKind.DIFFERENT_RESOLUTION: 'different_resolution'>]` | Which duplication criteria are active when grouping duplicates. |
 | `dedup.phash_max_distance` | `PHOTOS_ORGANIZER_DEDUP__PHASH_MAX_DISTANCE` | `10` | Max pHash Hamming distance for candidate visual matches. |
 | `dedup.geometry_min_similarity` | `PHOTOS_ORGANIZER_DEDUP__GEOMETRY_MIN_SIMILARITY` | `0.65` | Min ZNCC and edge correlation (rejects crops, flips, and different scenes). |

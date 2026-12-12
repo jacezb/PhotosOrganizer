@@ -48,7 +48,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.runner.register(
         "path_labels", make_path_labels_job(settings, app.state.session_factory)
     )
-    app.state.runner.register("path_labels", make_path_labels_job(settings, app.state.session_factory))
+    app.state.runner.register(
+        "path_labels", make_path_labels_job(settings, app.state.session_factory)
+    )
     app.state.runner.register("index", make_index_job(settings, engine, app.state.session_factory))
     app.state.runner.register("organize", make_organize_job(settings, app.state.session_factory))
 

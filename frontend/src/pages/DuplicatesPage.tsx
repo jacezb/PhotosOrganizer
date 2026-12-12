@@ -51,6 +51,9 @@ export function DuplicatesPage() {
     "different_resolution",
   ]);
   const [index, setIndex] = useState(0);
+  const [history, setHistory] = useState<number[]>([]);
+  const [historyPos, setHistoryPos] = useState<number | null>(null);
+  const pinnedGroupId = historyPos !== null ? (history[historyPos] ?? null) : null;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [ruleName, setRuleName] = useState("Prefer best quality");
@@ -83,12 +86,18 @@ export function DuplicatesPage() {
       }),
   });
   const rules = useQuery({ queryKey: ["rules"], queryFn: api.listRules });
+  const pinnedQuery = useQuery({
+    queryKey: ["duplicate-item", pinnedGroupId],
+    queryFn: () => api.getDuplicate(pinnedGroupId!),
+    enabled: pinnedGroupId !== null,
+  });
 
   const items: DupGroup[] = dups.data?.items ?? [];
-  const current = items[index] ?? items[0];
+  const current = (pinnedGroupId !== null ? pinnedQuery.data : undefined) ?? items[index] ?? items[0];
 
   useEffect(() => {
     setIndex(0);
+    setHistoryPos(null);
   }, [statusFilter, kindFilter]);
 
   useEffect(() => {
@@ -127,8 +136,17 @@ export function DuplicatesPage() {
       keptIds: number[];
       remember?: { name: string; applies_to: string[]; criteria: string[]; auto_apply: boolean };
     }) => api.resolveDuplicate(args.groupId, args.keptIds, args.remember),
-    onSuccess: () => {
+    onSuccess: (_data, vars) => {
+      if (historyPos !== null) {
+        setHistoryPos(historyPos < history.length - 1 ? historyPos + 1 : null);
+      } else {
+        setHistory((prev) => (prev.includes(vars.groupId) ? prev : [...prev, vars.groupId]));
+        if (statusFilter !== "pending" && items.length > 1) {
+          setIndex((i) => (i + 1) % items.length);
+        }
+      }
       qc.invalidateQueries({ queryKey: ["duplicates"] });
+      qc.invalidateQueries({ queryKey: ["duplicate-item", vars.groupId] });
       qc.invalidateQueries({ queryKey: ["rules"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
     },
@@ -136,8 +154,9 @@ export function DuplicatesPage() {
 
   const undo = useMutation({
     mutationFn: (groupId: number) => api.undoDuplicate(groupId),
-    onSuccess: () => {
+    onSuccess: (_data, groupId) => {
       qc.invalidateQueries({ queryKey: ["duplicates"] });
+      qc.invalidateQueries({ queryKey: ["duplicate-item", groupId] });
       qc.invalidateQueries({ queryKey: ["stats"] });
     },
   });
@@ -149,6 +168,26 @@ export function DuplicatesPage() {
       qc.invalidateQueries({ queryKey: ["stats"] });
     },
   });
+
+  const goPrevious = useCallback(() => {
+    if (historyPos === null) {
+      if (history.length > 0) {
+        setHistoryPos(history.length - 1);
+      } else if (items.length > 1) {
+        setIndex((i) => (i - 1 + items.length) % items.length);
+      }
+    } else if (historyPos > 0) {
+      setHistoryPos(historyPos - 1);
+    }
+  }, [historyPos, history.length, items.length]);
+
+  const goNext = useCallback(() => {
+    if (historyPos !== null) {
+      setHistoryPos(historyPos < history.length - 1 ? historyPos + 1 : null);
+    } else if (items.length > 1) {
+      setIndex((i) => (i + 1) % items.length);
+    }
+  }, [historyPos, history.length, items.length]);
 
   const confirmCurrent = useCallback(() => {
     if (!current) return;
@@ -171,12 +210,15 @@ export function DuplicatesPage() {
       } else if (e.key === "Enter") {
         confirmCurrent();
       } else if (e.key.toLowerCase() === "s") {
-        setIndex((i) => (items.length ? (i + 1) % items.length : 0));
+        goNext();
+      } else if (e.key === "Backspace" || e.key.toLowerCase() === "p") {
+        e.preventDefault();
+        goPrevious();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ruleModalOpen, current, selectedIds, confirmCurrent, items.length]);
+  }, [ruleModalOpen, current, selectedIds, confirmCurrent, goPrevious, goNext]);
 
   return (
     <Stack>
@@ -239,14 +281,21 @@ export function DuplicatesPage() {
           />
         </Group>
         <Text size="sm" c="dimmed">
-          {dups.data?.total ?? 0} group(s) · Shortcuts: ←/→ pick, Enter confirm, S skip
+          Shortcuts: ←/→ pick, Enter confirm, P/Backspace back, S skip
         </Text>
       </Group>
 
       {!current && !dups.isLoading && (
-        <Text c="dimmed">
-          No duplicate groups in this view. Run “Find duplicates” after scanning your folders.
-        </Text>
+        <Group>
+          <Text c="dimmed">
+            No duplicate groups in this view. Run “Find duplicates” after scanning your folders.
+          </Text>
+          {history.length > 0 && (
+            <Button size="xs" variant="default" onClick={goPrevious}>
+              ← Back to previous group
+            </Button>
+          )}
+        </Group>
       )}
 
       {current && (
@@ -255,26 +304,44 @@ export function DuplicatesPage() {
             <Group>
               <Badge>{KIND_LABEL[current.kind] ?? current.kind}</Badge>
               <Badge variant="outline">{current.status}</Badge>
+              {pinnedGroupId !== null && historyPos !== null && (
+                <Badge color="violet" variant="light">
+                  History {historyPos + 1} / {history.length}
+                </Badge>
+              )}
               <Text size="sm" c="dimmed">
-                Group {index + 1} of {items.length}
+                {pinnedGroupId !== null
+                  ? `Group #${current.id}`
+                  : statusFilter === "pending"
+                    ? `${dups.data?.total ?? items.length} pending${
+                        history.length > 0 ? ` · ${history.length} reviewed` : ""
+                      } (Group #${current.id})`
+                    : `Group ${index + 1} of ${dups.data?.total ?? items.length} (#${current.id})`}
               </Text>
             </Group>
             <Group>
               <Button
                 size="xs"
                 variant="default"
-                disabled={items.length <= 1}
-                onClick={() => setIndex((i) => (i - 1 + items.length) % items.length)}
+                disabled={
+                  historyPos !== null ? historyPos <= 0 : history.length === 0 && items.length <= 1
+                }
+                onClick={goPrevious}
               >
-                Previous
+                ← Previous (P)
               </Button>
+              {pinnedGroupId !== null && (
+                <Button size="xs" variant="light" onClick={() => setHistoryPos(null)}>
+                  Back to queue
+                </Button>
+              )}
               <Button
                 size="xs"
                 variant="default"
-                disabled={items.length <= 1}
-                onClick={() => setIndex((i) => (i + 1) % items.length)}
+                disabled={historyPos === null && items.length <= 1}
+                onClick={goNext}
               >
-                Next (S)
+                Next (S) →
               </Button>
             </Group>
           </Group>

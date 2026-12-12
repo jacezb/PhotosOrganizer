@@ -22,7 +22,12 @@ export function SettingsPage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [targetDir, setTargetDir] = useState("");
   const [template, setTemplate] = useState("");
+  const [renameFiles, setRenameFiles] = useState(false);
+  const [filenameTemplate, setFilenameTemplate] = useState("");
   const [useSourcePath, setUseSourcePath] = useState(false);
+  const [maxGapDays, setMaxGapDays] = useState<number>(3);
+  const [groupByFolder, setGroupByFolder] = useState(true);
+  const [useEventStartDate, setUseEventStartDate] = useState(true);
   const [provider, setProvider] = useState("gemini");
   const [model, setModel] = useState("gemini-2.5-flash");
   const [maxRequests, setMaxRequests] = useState<number>(500);
@@ -40,7 +45,14 @@ export function SettingsPage() {
     if (!settings.data) return;
     setTargetDir(settings.data.target_dir ?? "");
     setTemplate(settings.data.folder_template);
+    setRenameFiles(settings.data.rename_files);
+    setFilenameTemplate(settings.data.filename_template);
     setUseSourcePath(settings.data.use_source_path_context);
+    if (settings.data.grouping) {
+      setMaxGapDays(settings.data.grouping.max_gap_days);
+      setGroupByFolder(settings.data.grouping.group_by_meaningful_folder);
+      setUseEventStartDate(settings.data.grouping.use_event_start_date);
+    }
     setProvider(settings.data.llm.provider);
     setModel(settings.data.llm.model);
     setMaxRequests(settings.data.llm.max_requests_per_run);
@@ -55,7 +67,12 @@ export function SettingsPage() {
       await api.updateSettings({
         target_dir: targetDir,
         folder_template: template,
+        rename_files: renameFiles,
+        filename_template: filenameTemplate,
         use_source_path_context: useSourcePath,
+        grouping_max_gap_days: maxGapDays,
+        grouping_by_meaningful_folder: groupByFolder,
+        grouping_use_event_start_date: useEventStartDate,
         llm_provider: provider,
         llm_model: model,
         max_requests_per_run: maxRequests,
@@ -100,6 +117,37 @@ export function SettingsPage() {
         label="Extract meaningful source-path labels via LLM and append to destination folders"
         checked={useSourcePath}
         onChange={(e) => setUseSourcePath(e.currentTarget.checked)}
+      />
+      <Checkbox
+        label="Rename copied files with chronological + place convention"
+        checked={renameFiles}
+        onChange={(e) => setRenameFiles(e.currentTarget.checked)}
+      />
+      {renameFiles && (
+        <TextInput
+          label="Filename pattern (without extension)"
+          value={filenameTemplate}
+          onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
+        />
+      )}
+      <Divider label="Event grouping" labelPosition="left" />
+      <NumberInput
+        label="Max day gap between consecutive photos in the same event"
+        min={0.5}
+        max={60}
+        step={0.5}
+        value={maxGapDays}
+        onChange={(v) => setMaxGapDays(Number(v) || 3)}
+      />
+      <Checkbox
+        label="Group photos sharing a meaningful ancestor source folder (e.g. BergamoComo2018)"
+        checked={groupByFolder}
+        onChange={(e) => setGroupByFolder(e.currentTarget.checked)}
+      />
+      <Checkbox
+        label="Use event start date for {year}/{month} so multi-month trips stay in one folder"
+        checked={useEventStartDate}
+        onChange={(e) => setUseEventStartDate(e.currentTarget.checked)}
       />
       <Checkbox
         label="Enable online Nominatim reverse geocoding (1 req/s, cached) for landmarks/districts"

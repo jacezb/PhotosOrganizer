@@ -39,6 +39,11 @@ def init_db(engine: Engine) -> None:
         cols = {row[1] for row in conn.execute(text("PRAGMA table_info(dup_group)")).fetchall()}
         if "kept_asset_ids_json" not in cols:
             conn.execute(text("ALTER TABLE dup_group ADD COLUMN kept_asset_ids_json TEXT"))
+        ev_cols = {
+            row[1] for row in conn.execute(text("PRAGMA table_info(event_group)")).fetchall()
+        }
+        if "name" not in ev_cols:
+            conn.execute(text("ALTER TABLE event_group ADD COLUMN name VARCHAR(256)"))
         conn.execute(
             text(
                 f"CREATE VIRTUAL TABLE IF NOT EXISTS vec_descriptions "

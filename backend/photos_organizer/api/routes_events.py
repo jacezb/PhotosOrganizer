@@ -21,6 +21,7 @@ def _sf(request: Request) -> sessionmaker[Session]:
 
 
 class LocationUpdate(BaseModel):
+    name: str | None = None
     country: str | None = None
     region: str | None = None
     city: str | None = None
@@ -33,6 +34,11 @@ class SplitBody(BaseModel):
 
 class MergeBody(BaseModel):
     target_group_id: int
+
+
+class MergeManyBody(BaseModel):
+    group_ids: list[int]
+    target_group_id: int | None = None
 
 
 @router.get("/events")
@@ -75,6 +81,7 @@ def list_events(
             items.append(
                 {
                     "id": g.id,
+                    "name": g.name,
                     "start": g.start.isoformat() if g.start else None,
                     "end": g.end.isoformat() if g.end else None,
                     "status": g.status,
@@ -101,6 +108,7 @@ def get_event(group_id: int, request: Request) -> dict[str, object]:
         )
         return {
             "id": g.id,
+            "name": g.name,
             "start": g.start.isoformat() if g.start else None,
             "end": g.end.isoformat() if g.end else None,
             "status": g.status,
@@ -119,6 +127,8 @@ def update_event_location(
         g = s.get(EventGroup, group_id)
         if g is None:
             raise HTTPException(404, "Event group not found")
+        if body.name is not None:
+            g.name = body.name.strip() or None
         loc = {
             "country": body.country,
             "region": body.region,
@@ -134,7 +144,7 @@ def update_event_location(
             m.place = body.place
             m.loc_source = "manual"
         s.commit()
-    return {"status": "manual", "location": loc}
+    return {"status": "manual", "name": g.name, "location": loc}
 
 
 @router.post("/events/{group_id}/split")
@@ -169,6 +179,55 @@ def split_event(group_id: int, body: SplitBody, request: Request) -> dict[str, i
         g.end = max(rem_times) if rem_times else None
         s.commit()
         return {"new_group_id": new_grp.id}
+
+
+@router.post("/events/merge")
+def merge_many_events(body: MergeManyBody, request: Request) -> dict[str, int]:
+    ids = list(dict.fromkeys(body.group_ids))
+    if len(ids) < 2:
+        raise HTTPException(422, "Select at least 2 groups to merge")
+    with _sf(request)() as s:
+        groups = [s.get(EventGroup, gid) for gid in ids]
+        if any(g is None for g in groups):
+            raise HTTPException(404, "One or more groups not found")
+        valid_groups: list[EventGroup] = [g for g in groups if g is not None]
+        if body.target_group_id is not None and body.target_group_id in ids:
+            dst = next(g for g in valid_groups if g.id == body.target_group_id)
+        else:
+            dst = next(
+                (g for g in valid_groups if g.location_json or g.name),
+                valid_groups[0],
+            )
+        if not dst.name:
+            dst.name = next((g.name for g in valid_groups if g.name), None)
+        if not dst.location_json:
+            donor = next((g for g in valid_groups if g.location_json), None)
+            if donor is not None:
+                dst.location_json = donor.location_json
+                dst.status = donor.status
+
+        for g in valid_groups:
+            if g.id == dst.id:
+                continue
+            for m in s.query(Asset).filter(Asset.event_group_id == g.id):
+                m.event_group_id = dst.id
+            s.delete(g)
+
+        all_members = s.query(Asset).filter(Asset.event_group_id == dst.id).all()
+        times = [m.taken_at for m in all_members if isinstance(m.taken_at, datetime)]
+        dst.start = min(times) if times else None
+        dst.end = max(times) if times else None
+        if dst.location_json:
+            loc = json.loads(dst.location_json)
+            for m in all_members:
+                if m.loc_source is None:
+                    m.country = loc.get("country")
+                    m.region = loc.get("region")
+                    m.city = loc.get("city")
+                    m.place = loc.get("place")
+                    m.loc_source = "propagated"
+        s.commit()
+        return {"merged_into": dst.id, "count": len(all_members)}
 
 
 @router.post("/events/{group_id}/merge")

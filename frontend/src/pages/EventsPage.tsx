@@ -5,6 +5,8 @@ import {
   Checkbox,
   Group,
   Modal,
+  NumberInput,
+  Paper,
   SegmentedControl,
   SimpleGrid,
   Stack,
@@ -13,7 +15,7 @@ import {
   Title,
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type EventSummary, type LocationInfo } from "../api/client";
 
@@ -36,15 +38,27 @@ export function EventsPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [maxGapDays, setMaxGapDays] = useState<number>(3);
+  const [groupByFolder, setGroupByFolder] = useState<boolean>(true);
   const [editing, setEditing] = useState<EventSummary | null>(null);
   const [inspectingId, setInspectingId] = useState<number | null>(null);
   const [selectedForSplit, setSelectedForSplit] = useState<number[]>([]);
   const [form, setForm] = useState<LocationInfo>({
+    name: "",
     country: "",
     region: "",
     city: "",
     place: "",
   });
+
+  const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
+  useEffect(() => {
+    if (settings.data?.grouping) {
+      setMaxGapDays(settings.data.grouping.max_gap_days);
+      setGroupByFolder(settings.data.grouping.group_by_meaningful_folder);
+    }
+  }, [settings.data]);
 
   const events = useQuery({
     queryKey: ["events", statusFilter],
@@ -74,13 +88,32 @@ export function EventsPage() {
   });
 
   const runEvents = useMutation({
-    mutationFn: () => api.startJob("events"),
-    onSuccess: () => nav("/jobs"),
+    mutationFn: async () => {
+      await api.updateSettings({
+        grouping_max_gap_days: maxGapDays,
+        grouping_by_meaningful_folder: groupByFolder,
+      });
+      return api.startJob("events");
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["settings"] });
+      nav("/jobs");
+    },
+  });
+
+  const mergeSelected = useMutation({
+    mutationFn: () => api.mergeManyEvents(selectedIds),
+    onSuccess: () => {
+      setSelectedIds([]);
+      qc.invalidateQueries({ queryKey: ["events"] });
+      qc.invalidateQueries({ queryKey: ["stats"] });
+    },
   });
 
   const saveLocation = useMutation({
     mutationFn: () =>
       api.updateEventLocation(editing!.id, {
+        name: form.name || null,
         country: form.country || null,
         region: form.region || null,
         city: form.city || null,
@@ -125,6 +158,43 @@ export function EventsPage() {
         </Group>
       </Group>
 
+      <Paper withBorder p="xs">
+        <Group align="flex-end" justify="space-between">
+          <Group align="flex-end">
+            <NumberInput
+              label="Max day gap"
+              min={0.5}
+              max={60}
+              step={0.5}
+              w={130}
+              value={maxGapDays}
+              onChange={(v) => setMaxGapDays(Number(v) || 3)}
+            />
+            <Checkbox
+              label="Group by meaningful source folder (e.g. BergamoComo2018)"
+              checked={groupByFolder}
+              onChange={(e) => setGroupByFolder(e.currentTarget.checked)}
+              mb={6}
+            />
+          </Group>
+          {selectedIds.length > 0 && (
+            <Group>
+              <Button
+                size="xs"
+                disabled={selectedIds.length < 2}
+                loading={mergeSelected.isPending}
+                onClick={() => mergeSelected.mutate()}
+              >
+                Merge selected ({selectedIds.length})
+              </Button>
+              <Button size="xs" variant="subtle" onClick={() => setSelectedIds([])}>
+                Clear
+              </Button>
+            </Group>
+          )}
+        </Group>
+      </Paper>
+
       <SegmentedControl
         value={statusFilter}
         onChange={setStatusFilter}
@@ -145,64 +215,82 @@ export function EventsPage() {
       )}
 
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-        {events.data?.items.map((ev) => (
-          <Card key={ev.id} withBorder padding="sm">
-            <Group gap={4} mb="xs">
-              {ev.cover_asset_ids.map((aid) => (
-                <img
-                  key={aid}
-                  src={`/api/thumbs/${aid}`}
-                  alt={`asset ${aid}`}
-                  style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 4 }}
+        {events.data?.items.map((ev) => {
+          const isChecked = selectedIds.includes(ev.id);
+          return (
+            <Card key={ev.id} withBorder padding="sm">
+              <Group justify="space-between" mb="xs">
+                <Checkbox
+                  size="xs"
+                  label={ev.name ? ev.name : `Event #${ev.id}`}
+                  checked={isChecked}
+                  onChange={(e) =>
+                    setSelectedIds((prev) =>
+                      e.currentTarget.checked ? [...prev, ev.id] : prev.filter((x) => x !== ev.id),
+                    )
+                  }
                 />
-              ))}
-            </Group>
-            <Group justify="space-between">
+                <Badge color={STATUS_COLOR[ev.status] ?? "gray"}>{ev.status}</Badge>
+              </Group>
+              <Group gap={4} mb="xs">
+                {ev.cover_asset_ids.map((aid) => (
+                  <img
+                    key={aid}
+                    src={`/api/thumbs/${aid}`}
+                    alt={`asset ${aid}`}
+                    style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 4 }}
+                  />
+                ))}
+              </Group>
               <Text size="sm" fw={500}>
-                {ev.start ? ev.start.slice(0, 10) : "Unknown date"} · {ev.count} item(s)
+                {ev.start ? ev.start.slice(0, 10) : "Unknown date"}
+                {ev.end && ev.end.slice(0, 10) !== ev.start?.slice(0, 10)
+                  ? ` → ${ev.end.slice(0, 10)}`
+                  : ""}{" "}
+                · {ev.count} item(s)
               </Text>
-              <Badge color={STATUS_COLOR[ev.status] ?? "gray"}>{ev.status}</Badge>
-            </Group>
-            <Text size="sm" c="dimmed" mt={4}>
-              {formatPlace(ev.location)}
-            </Text>
-            <Group mt="xs" gap="xs">
-              <Button
-                size="xs"
-                variant="default"
-                onClick={() => {
-                  setEditing(ev);
-                  setForm({
-                    country: ev.location?.country ?? "",
-                    region: ev.location?.region ?? "",
-                    city: ev.location?.city ?? "",
-                    place: ev.location?.place ?? "",
-                  });
-                }}
-              >
-                Edit location
-              </Button>
-              <Button
-                size="xs"
-                variant="subtle"
-                onClick={() => {
-                  setSelectedForSplit([]);
-                  setInspectingId(ev.id);
-                }}
-              >
-                Inspect / Split
-              </Button>
-              <Button
-                size="xs"
-                variant="subtle"
-                loading={reask.isPending}
-                onClick={() => reask.mutate(ev.id)}
-              >
-                Ask AI again
-              </Button>
-            </Group>
-          </Card>
-        ))}
+              <Text size="sm" c="dimmed" mt={4}>
+                {formatPlace(ev.location)}
+              </Text>
+              <Group mt="xs" gap="xs">
+                <Button
+                  size="xs"
+                  variant="default"
+                  onClick={() => {
+                    setEditing(ev);
+                    setForm({
+                      name: ev.name ?? "",
+                      country: ev.location?.country ?? "",
+                      region: ev.location?.region ?? "",
+                      city: ev.location?.city ?? "",
+                      place: ev.location?.place ?? "",
+                    });
+                  }}
+                >
+                  Edit location
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  onClick={() => {
+                    setSelectedForSplit([]);
+                    setInspectingId(ev.id);
+                  }}
+                >
+                  Inspect / Split
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  loading={reask.isPending}
+                  onClick={() => reask.mutate(ev.id)}
+                >
+                  Ask AI again
+                </Button>
+              </Group>
+            </Card>
+          );
+        })}
       </SimpleGrid>
 
       <Modal
@@ -211,6 +299,12 @@ export function EventsPage() {
         title="Edit event location (English)"
       >
         <Stack>
+          <TextInput
+            label="Event / Trip name (used for {event_name})"
+            placeholder="e.g. BergamoComo2018"
+            value={form.name ?? ""}
+            onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
+          />
           <TextInput
             label="Country"
             value={form.country ?? ""}

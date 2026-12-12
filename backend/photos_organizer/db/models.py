@@ -50,6 +50,7 @@ class EventGroup(Base):
     __tablename__ = "event_group"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     location_json: Mapped[str | None] = mapped_column(Text, nullable=True)

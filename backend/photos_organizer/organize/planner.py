@@ -17,7 +17,12 @@ from photos_organizer.organize.sanitize import (
     sanitize_filename,
     sanitize_segment,
 )
-from photos_organizer.organize.template import asset_tokens, effective_template, render_template
+from photos_organizer.organize.template import (
+    asset_tokens,
+    effective_template,
+    render_filename,
+    render_template,
+)
 from photos_organizer.scanning.fs import ext_of
 
 
@@ -100,25 +105,34 @@ def build_copy_plan(
 
             # Map each media file to its own {format} subfolder
             primary_dir: Path | None = None
+            primary_stem: str | None = None
             for f in media:
                 src_ctx: str | None = None
                 if need_path_labels:
                     rel_dir = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
                     src_ctx = path_labels.get(rel_dir)
+                orig_p = Path(f.path)
                 toks = asset_tokens(
                     a,
                     ext_of(f.path),
                     event=ev,
                     format_map=settings.format_map,
                     source_context=src_ctx,
+                    orig_stem=orig_p.stem,
+                    use_event_start_date=settings.grouping.use_event_start_date,
                 )
                 segs = [sanitize_segment(seg) for seg in render_template(tpl, toks)]
                 dest_dir = target_root.joinpath(*segs)
                 if primary_dir is None:
                     primary_dir = dest_dir
-                dest = resolve_collision(
-                    dest_dir / sanitize_filename(Path(f.path).name), used_paths
+                fname = (
+                    render_filename(settings.filename_template, toks, orig_p.suffix)
+                    if settings.rename_files
+                    else sanitize_filename(orig_p.name)
                 )
+                dest = resolve_collision(dest_dir / fname, used_paths)
+                if primary_stem is None:
+                    primary_stem = dest.stem
                 items.append(
                     CopyPlanItem(
                         asset_id=a.id,
@@ -131,12 +145,16 @@ def build_copy_plan(
                     )
                 )
 
-            # Sidecars go next to the primary media file
+            # Sidecars go next to the primary media file (matching its stem when renamed)
             if primary_dir is not None:
                 for sc in sidecars:
-                    dest = resolve_collision(
-                        primary_dir / sanitize_filename(Path(sc.path).name), used_paths
+                    sc_p = Path(sc.path)
+                    sc_name = (
+                        f"{primary_stem}{sc_p.suffix}"
+                        if (settings.rename_files and primary_stem)
+                        else sanitize_filename(sc_p.name)
                     )
+                    dest = resolve_collision(primary_dir / sc_name, used_paths)
                     items.append(
                         CopyPlanItem(
                             asset_id=a.id,

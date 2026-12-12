@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from typing import Any
 
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -21,6 +22,42 @@ from photos_organizer.llm.base import (
 
 class ProviderError(RuntimeError):
     pass
+
+
+def _gemini_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Convert Pydantic JSON Schema to Gemini's OpenAPI-3.0 responseSchema subset.
+
+    Inlines $defs/$ref, converts anyOf[..., null] to nullable=True, and strips unsupported keys.
+    """
+    defs = schema.get("$defs", {})
+
+    def _clean(node: dict[str, Any]) -> dict[str, Any]:
+        if "$ref" in node:
+            ref_name = str(node["$ref"]).rsplit("/", 1)[-1]
+            return _clean(defs[ref_name])
+        if "anyOf" in node:
+            variants = node["anyOf"]
+            non_null = [v for v in variants if v.get("type") != "null"]
+            nullable = any(v.get("type") == "null" for v in variants)
+            base: dict[str, Any] = _clean(non_null[0]) if non_null else {"type": "string"}
+            if nullable:
+                base["nullable"] = True
+            if "description" in node:
+                base["description"] = node["description"]
+            return base
+        out: dict[str, Any] = {}
+        for k, v in node.items():
+            if k in ("$defs", "title", "default", "additionalProperties"):
+                continue
+            if k == "properties" and isinstance(v, dict):
+                out[k] = {pk: _clean(pv) for pk, pv in v.items()}
+            elif k == "items" and isinstance(v, dict):
+                out[k] = _clean(v)
+            else:
+                out[k] = v
+        return out
+
+    return _clean(schema)
 
 
 class GeminiProvider:
@@ -55,7 +92,7 @@ class GeminiProvider:
                     }
                 }
             )
-        schema = LocationGuess.model_json_schema()
+        schema = _gemini_schema(LocationGuess.model_json_schema())
         url = (
             f"https://generativelanguage.googleapis.com/v1beta/models/"
             f"{self.model}:generateContent?key={self._key}"
@@ -90,7 +127,7 @@ class GeminiProvider:
             "contents": [{"parts": [{"text": build_path_prompt(paths)}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",
-                "responseSchema": PathLabelBatch.model_json_schema(),
+                "responseSchema": _gemini_schema(PathLabelBatch.model_json_schema()),
             },
         }
         async with httpx.AsyncClient(timeout=60.0, transport=self._transport) as c:

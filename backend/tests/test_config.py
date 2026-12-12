@@ -15,7 +15,7 @@ def test_defaults() -> None:
 
 def test_env_override(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("PHOTOS_ORGANIZER_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("PHOTOS_ORGANIZER_GROUPING__MAX_GAP_HOURS", "5")
+    monkeypatch.setenv("PHOTOS_ORGANIZER_GROUPING__MAX_GAP_DAYS", "5")
     s = Settings()
     assert s.data_dir == tmp_path
-    assert s.grouping.max_gap_hours == 5
+    assert s.grouping.max_gap_days == 5

@@ -16,6 +16,6 @@ Normalizes Unicode to NFC, replaces forbidden characters (`<>:"/\|?*`), prefixes
 When `use_source_path_context` is enabled, unique relative source directories are sent to the configured LLM in text-only batches of 50 (`path_labels` job) and cached in `path_label_cache`. Meaningful labels (e.g. trip/occasion names) are inserted via `{source_context}` right before `{format}`; generic folders (`DCIM`, `100PENTX`, dates) yield `null` and add no subfolder. Manual edits (`origin = "manual"`) are preserved.
 
 ## 4. Planner & executor (`organize/planner.py`, `organize/executor.py`)
-- Excludes non-kept duplicate assets. RAW+JPEG and Live Photo members are placed into their respective `{format}` subfolders under the same location path; sidecars follow their primary file.
+- Excludes non-kept duplicate assets (or all members when a group is resolved with 0 kept). RAW+JPEG and Live Photo members are placed into their respective `{format}` subfolders under the same location path; sidecars follow their primary file (and adopt its new stem when `rename_files=True`).
 - Checks free disk space on the target drive before copying.
 - Copies with `shutil.copy2` (preserving timestamps), verifies SHA-256 of every copied file, skips already-verified destinations on resume, and writes `manifest.csv` in `target_dir`. **Originals are never modified.**

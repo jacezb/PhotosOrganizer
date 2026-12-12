@@ -27,13 +27,19 @@ DEFAULT_FORMAT_MAP: dict[str, str] = {
 
 
 class GroupingSettings(BaseModel):
-    max_gap_hours: float = Field(3.0, description="New event group when the time gap exceeds this.")
-    camera_gap_minutes: float = Field(
-        30.0, description="Split when the camera changes and the gap exceeds this."
+    max_gap_days: float = Field(
+        3.0, description="Max day distance between consecutive photos in the same event group."
+    )
+    group_by_meaningful_folder: bool = Field(
+        True, description="Group photos sharing a meaningful ancestor source folder together."
+    )
+    use_event_start_date: bool = Field(
+        True,
+        description="Use the event group start date for {year}/{month} so multi-month trips stay in one folder.",
     )
     gps_split_km: float = Field(50.0, description="Split a group at GPS jumps larger than this.")
     propagation_window_hours: float = Field(
-        2.0, description="Max time distance for copying GPS to untagged photos."
+        72.0, description="Max time distance for copying GPS to untagged photos."
     )
 
 
@@ -87,6 +93,13 @@ class Settings(BaseSettings):
     port: int = Field(8765, description="Server port.")
     target_dir: Path | None = Field(None, description="Root folder of the new structure.")
     folder_template: str = Field(DEFAULT_TEMPLATE, description="Target folder template.")
+    rename_files: bool = Field(
+        False, description="Rename copied files using filename_template (originals untouched)."
+    )
+    filename_template: str = Field(
+        "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}",
+        description="Filename pattern (without extension) when rename_files is enabled.",
+    )
     use_source_path_context: bool = Field(
         False,
         description="Extract meaningful source-path folder labels via LLM for destination folders.",

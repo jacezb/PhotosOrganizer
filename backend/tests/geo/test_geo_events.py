@@ -9,8 +9,9 @@ from pathlib import Path
 import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.config import Settings
-from photos_organizer.db.models import Asset, EventGroup
+from photos_organizer.config import GroupingSettings, Settings
+from photos_organizer.db.models import Asset, EventGroup, File, SourceFolder
+from photos_organizer.events.folder_key import meaningful_folder_key
 from photos_organizer.events.grouping import build_event_groups, haversine_km
 from photos_organizer.events.propagation import geocode_gps_assets, propagate_group_locations
 from photos_organizer.geo.nominatim import NominatimClient
@@ -54,39 +55,104 @@ def test_nominatim_cache_hits_db_on_second_call(sf: sessionmaker[Session]) -> No
     assert p2 == p1
 
 
-def test_event_grouping_splits_on_gap_camera_and_gps_jump(
-    sf: sessionmaker[Session],
+def test_meaningful_folder_key_ignores_numeric_and_camera_dirs() -> None:
+    assert meaningful_folder_key("BergamoComo2018/100_2007") == "BergamoComo2018"
+    assert meaningful_folder_key("2018/BergamoComo2018/RAW") == "BergamoComo2018"
+    assert meaningful_folder_key("DCIM/100PENTX") is None
+    assert meaningful_folder_key("Camera Roll/2024-07") is None
+
+
+def test_date_indexed_grouping_folder_key_and_gps_jump(
+    sf: sessionmaker[Session], tmp_path: Path
 ) -> None:
+    src_root = tmp_path / "Photos"
     with sf() as s:
-        # Group 1: same day, same camera, < 3h gap, second photo has no GPS -> propagated
-        a1 = Asset(
-            taken_at=datetime(2024, 7, 12, 10, 0), lat=50.0614, lon=19.9372, camera="PENTAX K-1"
-        )
-        a2 = Asset(taken_at=datetime(2024, 7, 12, 11, 15), camera="PENTAX K-1")
-        # Group 2: same day, > 3h gap
-        a3 = Asset(taken_at=datetime(2024, 7, 12, 16, 0), camera="PENTAX K-1")
-        # Group 3: different camera, 45m gap (> 30m)
-        a4 = Asset(taken_at=datetime(2024, 7, 12, 16, 45), camera="iPhone 15")
-        # Group 4 & 5: same day, close in time, but GPS jump > 50 km (Krakow -> Warsaw)
-        a5 = Asset(taken_at=datetime(2024, 7, 13, 9, 0), lat=50.0614, lon=19.9372, camera="K-1")
-        a6 = Asset(taken_at=datetime(2024, 7, 13, 10, 0), lat=52.2297, lon=21.0122, camera="K-1")
+        src = SourceFolder(path=str(src_root))
+        s.add(src)
+        s.flush()
+        # 1) BergamoComo2018 across 2 numeric subfolders and 10 days apart -> 1 group!
+        a1 = Asset(taken_at=datetime(2018, 7, 1, 10, 0), lat=45.6983, lon=9.6773, camera="PENTAX")
+        a2 = Asset(taken_at=datetime(2018, 7, 11, 12, 0), lat=45.8081, lon=9.0852, camera="iPhone")
+        # 2) Generic DCIM: within 3 days -> same group; 5-day gap -> new group; GPS jump -> split
+        a3 = Asset(taken_at=datetime(2024, 7, 12, 10, 0), lat=50.0614, lon=19.9372, camera="K-1")
+        a4 = Asset(taken_at=datetime(2024, 7, 14, 15, 0), camera="iPhone")  # +2.2 days, no GPS
+        a5 = Asset(taken_at=datetime(2024, 7, 20, 9, 0), lat=50.0614, lon=19.9372, camera="K-1")
+        a6 = Asset(taken_at=datetime(2024, 7, 20, 11, 0), lat=52.2297, lon=21.0122, camera="K-1")
         s.add_all([a1, a2, a3, a4, a5, a6])
+        s.flush()
+        s.add_all(
+            [
+                File(
+                    path=str(src_root / "BergamoComo2018" / "100_2007" / "1.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a1.id,
+                ),
+                File(
+                    path=str(src_root / "BergamoComo2018" / "101_2008" / "2.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a2.id,
+                ),
+                File(
+                    path=str(src_root / "DCIM" / "100PENTX" / "3.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a3.id,
+                ),
+                File(
+                    path=str(src_root / "DCIM" / "100APPLE" / "4.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a4.id,
+                ),
+                File(
+                    path=str(src_root / "DCIM" / "100PENTX" / "5.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a5.id,
+                ),
+                File(
+                    path=str(src_root / "DCIM" / "100PENTX" / "6.jpg"),
+                    size=1,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a6.id,
+                ),
+            ]
+        )
         s.commit()
 
     assert haversine_km(50.0614, 19.9372, 52.2297, 21.0122) > 200
-    assert geocode_gps_assets(sf) == 3
-    n = build_event_groups(sf)
-    assert n == 5
+    assert geocode_gps_assets(sf) == 5
+    # 4 groups: (a1+a2 BergamoComo2018), (a3+a4), (a5), (a6)
+    assert build_event_groups(sf, GroupingSettings(max_gap_days=3.0)) == 4
 
     stats = propagate_group_locations(sf)
     assert stats["propagated"] == 1
-    assert stats["gps_groups"] >= 3
 
     with sf() as s:
+        a1_db = s.get(Asset, 1)
         a2_db = s.get(Asset, 2)
-        assert a2_db is not None
-        assert a2_db.loc_source == "propagated" and a2_db.country == "Poland"
-        assert s.query(EventGroup).count() == 5
+        a4_db = s.get(Asset, 4)
+        assert a1_db and a2_db and a1_db.event_group_id == a2_db.event_group_id
+        grp = s.get(EventGroup, a1_db.event_group_id)
+        assert grp is not None and grp.name == "BergamoComo2018"
+        assert a4_db is not None and a4_db.loc_source == "propagated"
+
+    # Raising max_gap_days to 7 merges (a3+a4) with a5 (6 days apart)
+    assert build_event_groups(sf, GroupingSettings(max_gap_days=7.0)) == 3
 
 
 async def test_events_api_edit_split_merge_and_map(
@@ -136,3 +202,14 @@ async def test_events_api_edit_split_merge_and_map(
 
         mg = await c.post(f"/api/events/{new_gid}/merge", json={"target_group_id": multi["id"]})
         assert mg.status_code == 200 and mg.json()["merged_into"] == multi["id"]
+
+        # Multi-group merge endpoint POST /api/events/merge
+        ev2 = (await c.get("/api/events")).json()["items"]
+        if len(ev2) >= 2:
+            m_res = await c.post(
+                "/api/events/merge",
+                json={"group_ids": [ev2[0]["id"], ev2[1]["id"]]},
+            )
+            assert m_res.status_code == 200
+            ev3 = (await c.get("/api/events")).json()["items"]
+            assert len(ev3) == len(ev2) - 1

@@ -18,6 +18,57 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const json = (body: unknown, status = 200) =>
         new Response(JSON.stringify(body), { status });
+      if (url === "/api/duplicates/1") {
+        return json({
+          id: 1,
+          kind: "different_resolution",
+          status: "manual",
+          kept_asset_id: 10,
+          kept_asset_ids: [10],
+          suggested_asset_id: 10,
+          rule_id: null,
+          members: [
+            {
+              id: 10,
+              taken_at: "2024-07-12T10:15:00",
+              date_source: "exif",
+              media_kind: "photo",
+              lat: 50.0,
+              lon: 19.9,
+              loc_source: "gps",
+              country: null,
+              region: null,
+              city: null,
+              place: null,
+              width: 1600,
+              height: 1200,
+              camera: "PENTAX K-1",
+              dup_group_id: 1,
+              event_group_id: null,
+              files: [{ path: "C:\\photos\\orig.jpg", size: 500000, kind: "photo" }],
+            },
+            {
+              id: 11,
+              taken_at: "2024-07-12T10:15:00",
+              date_source: "exif",
+              media_kind: "photo",
+              lat: null,
+              lon: null,
+              loc_source: null,
+              country: null,
+              region: null,
+              city: null,
+              place: null,
+              width: 800,
+              height: 600,
+              camera: "PENTAX K-1",
+              dup_group_id: 1,
+              event_group_id: null,
+              files: [{ path: "C:\\photos\\small.jpg", size: 100000, kind: "photo" }],
+            },
+          ],
+        });
+      }
       if (url.startsWith("/api/duplicates?") && (!init || !init.method)) {
         return json({
           total: resolvedCalled ? 0 : 1,
@@ -131,4 +182,10 @@ test("can skip all photos in a duplicate group", async () => {
   await user.click(screen.getByRole("button", { name: "Skip all" }));
   await waitFor(() => expect(resolvedCalled).toBe(true));
   expect(lastResolveBody?.kept_asset_ids).toEqual([]);
+
+  // Can go back to the previously resolved group and step forward again
+  await user.click(await screen.findByRole("button", { name: /Back to previous group/ }));
+  expect(await screen.findByText("History 1 / 1")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Next \(S\)/ }));
+  expect(await screen.findByRole("button", { name: /Back to previous group/ })).toBeInTheDocument();
 });

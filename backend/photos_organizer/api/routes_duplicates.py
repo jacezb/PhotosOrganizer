@@ -47,6 +47,22 @@ class ResolveBody(BaseModel):
     remember_rule: DupRuleConfig | None = None
 
 
+def _serialize_group(s: Session, g: DupGroup) -> dict[str, object]:
+    assets = s.query(Asset).filter(Asset.dup_group_id == g.id).order_by(Asset.id).all()
+    members_with_files = [(a, s.query(File).filter(File.asset_id == a.id).all()) for a in assets]
+    suggested = suggest_keeper(members_with_files) if members_with_files else None
+    return {
+        "id": g.id,
+        "kind": g.kind,
+        "status": g.status,
+        "kept_asset_id": g.kept_asset_id,
+        "kept_asset_ids": sorted(get_kept_ids(g)),
+        "suggested_asset_id": suggested,
+        "rule_id": g.rule_id,
+        "members": [asset_dict(a, files) for a, files in members_with_files],
+    }
+
+
 @router.get("/duplicates")
 def list_duplicates(
     request: Request,
@@ -64,26 +80,35 @@ def list_duplicates(
             q = q.filter(DupGroup.kind == kind)
         total = q.count()
         groups = q.order_by(DupGroup.id).offset(offset).limit(limit).all()
-        items: list[dict[str, object]] = []
-        for g in groups:
-            assets = s.query(Asset).filter(Asset.dup_group_id == g.id).order_by(Asset.id).all()
-            members_with_files = [
-                (a, s.query(File).filter(File.asset_id == a.id).all()) for a in assets
-            ]
-            suggested = suggest_keeper(members_with_files) if members_with_files else None
-            items.append(
-                {
-                    "id": g.id,
-                    "kind": g.kind,
-                    "status": g.status,
-                    "kept_asset_id": g.kept_asset_id,
-                    "kept_asset_ids": sorted(get_kept_ids(g)),
-                    "suggested_asset_id": suggested,
-                    "rule_id": g.rule_id,
-                    "members": [asset_dict(a, files) for a, files in members_with_files],
-                }
-            )
-        return {"total": total, "items": items}
+        return {"total": total, "items": [_serialize_group(s, g) for g in groups]}
+
+
+@router.get("/duplicates/criteria")
+def list_dup_kinds() -> list[dict[str, str]]:
+    return [
+        {"value": DupKind.EXACT_BINARY.value, "label": "Exact binary match (identical bytes)"},
+        {
+            "value": DupKind.DIFFERENT_FORMAT.value,
+            "label": "Different binary format (same content & resolution)",
+        },
+        {
+            "value": DupKind.DIFFERENT_RESOLUTION.value,
+            "label": "Different resolution (resized copy)",
+        },
+        {
+            "value": DupKind.GRAPHICAL_ADJUSTED.value,
+            "label": "Graphical adjustments (brightness/color/filters, same geometry)",
+        },
+    ]
+
+
+@router.get("/duplicates/{group_id}")
+def get_duplicate(group_id: int, request: Request) -> dict[str, object]:
+    with _sf(request)() as s:
+        g = s.get(DupGroup, group_id)
+        if g is None:
+            raise HTTPException(404, "Group not found")
+        return _serialize_group(s, g)
 
 
 @router.post("/duplicates/{group_id}/resolve")
@@ -209,25 +234,6 @@ def run_apply_rules(request: Request) -> dict[str, int]:
 @router.get("/rules/criteria")
 def list_criteria() -> list[str]:
     return [str(c) for c in Criterion]
-
-
-@router.get("/duplicates/criteria")
-def list_dup_kinds() -> list[dict[str, str]]:
-    return [
-        {"value": DupKind.EXACT_BINARY.value, "label": "Exact binary match (identical bytes)"},
-        {
-            "value": DupKind.DIFFERENT_FORMAT.value,
-            "label": "Different binary format (same content & resolution)",
-        },
-        {
-            "value": DupKind.DIFFERENT_RESOLUTION.value,
-            "label": "Different resolution (resized copy)",
-        },
-        {
-            "value": DupKind.GRAPHICAL_ADJUSTED.value,
-            "label": "Graphical adjustments (brightness/color/filters, same geometry)",
-        },
-    ]
 
 
 @router.get("/reports/duplicates.{fmt}")

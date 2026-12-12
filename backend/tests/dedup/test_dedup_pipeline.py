@@ -184,6 +184,8 @@ async def test_dedup_api_criteria_resolve_undo_and_reports(
         dups = (await c.get("/api/duplicates")).json()
         assert dups["total"] >= 3
         first = dups["items"][0]
+        one = await c.get(f"/api/duplicates/{first['id']}")
+        assert one.status_code == 200 and one.json()["id"] == first["id"]
         suggested = first["suggested_asset_id"]
         res = await c.post(
             f"/api/duplicates/{first['id']}/resolve",

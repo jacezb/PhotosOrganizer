@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 from photos_organizer.config import DEFAULT_TEMPLATE, Settings
-from photos_organizer.db.models import Asset
+from photos_organizer.db.models import Asset, EventGroup
 from photos_organizer.main import create_app
 from photos_organizer.organize.executor import execute_copy_plan
 from photos_organizer.organize.planner import build_copy_plan
@@ -19,6 +19,7 @@ from photos_organizer.organize.sanitize import resolve_collision, sanitize_segme
 from photos_organizer.organize.template import (
     asset_tokens,
     effective_template,
+    render_filename,
     render_template,
     resolve_format,
     template_ends_with_format,
@@ -70,6 +71,36 @@ def test_template_rendering_and_format_last_level() -> None:
         "PEF",
     ]
     assert render_template(tpl_ctx, asset_tokens(a, "pef", source_context=None)) == segs_pef
+
+    # Event start date keeps multi-month trip in one month folder & chronological filename keeps shot time
+    ev = EventGroup(name="BergamoComo2018", start=datetime(2018, 7, 29, 9, 0))
+    aug_photo = Asset(
+        taken_at=datetime(2018, 8, 2, 14, 5, 9),
+        country="Italy",
+        city="Como",
+    )
+    toks_trip = asset_tokens(
+        aug_photo,
+        "jpg",
+        event=ev,
+        orig_stem="IMGP1234",
+        use_event_start_date=True,
+    )
+    assert render_template("{year}/{month:02}/{country}/{event_name|city}/{format}", toks_trip) == [
+        "2018",
+        "07",
+        "Italy",
+        "BergamoComo2018",
+        "JPG",
+    ]
+    assert (
+        render_filename(
+            "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}",
+            toks_trip,
+            ".JPG",
+        )
+        == "20180802_140509_Italy_Como_IMGP1234.JPG"
+    )
 
 
 def test_windows_sanitization_and_collisions(tmp_path: Path) -> None:

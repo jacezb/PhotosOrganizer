@@ -77,6 +77,7 @@ export interface OrganizePreview {
   total_bytes: number;
   free_bytes: number | null;
   enough_space: boolean;
+  sample_files?: string[];
   folders: { folder: string; count: number }[];
 }
 
@@ -131,6 +132,7 @@ export interface DupRule {
 }
 
 export interface LocationInfo {
+  name?: string | null;
   country: string | null;
   region: string | null;
   city: string | null;
@@ -139,6 +141,7 @@ export interface LocationInfo {
 
 export interface EventSummary {
   id: number;
+  name: string | null;
   start: string | null;
   end: string | null;
   status: string;
@@ -150,6 +153,7 @@ export interface EventSummary {
 
 export interface EventDetail {
   id: number;
+  name: string | null;
   start: string | null;
   end: string | null;
   status: string;
@@ -188,6 +192,7 @@ export const api = {
     if (params?.limit !== undefined) q.set("limit", String(params.limit));
     return request<{ total: number; items: DupGroup[] }>(`/api/duplicates?${q.toString()}`);
   },
+  getDuplicate: (groupId: number) => request<DupGroup>(`/api/duplicates/${groupId}`),
   resolveDuplicate: (
     groupId: number,
     kept_asset_ids: number[],
@@ -230,6 +235,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ target_group_id }),
     }),
+  mergeManyEvents: (group_ids: number[]) =>
+    request<{ merged_into: number; count: number }>("/api/events/merge", {
+      method: "POST",
+      body: JSON.stringify({ group_ids }),
+    }),
   mapPoints: () => request<MapPoint[]>("/api/map"),
   llmEstimate: () =>
     request<{
@@ -248,11 +258,20 @@ export const api = {
     request<{
       target_dir: string | null;
       folder_template: string;
+      rename_files: boolean;
+      filename_template: string;
       use_source_path_context: boolean;
       source_path_position: "before_format" | "after_format";
       format_map: Record<string, string>;
       nominatim_enabled: boolean;
       embedding_model: string;
+      grouping: {
+        max_gap_days: number;
+        group_by_meaningful_folder: boolean;
+        use_event_start_date: boolean;
+        gps_split_km: number;
+        propagation_window_hours: number;
+      };
       dedup: {
         enabled_criteria: DupKind[];
         phash_max_distance: number;
@@ -286,6 +305,8 @@ export const api = {
     target_dir?: string;
     folder_template?: string;
     use_source_path_context?: boolean;
+    rename_files?: boolean;
+    filename_template?: string;
   }) =>
     request<OrganizePreview>("/api/organize/preview", {
       method: "POST",

@@ -17,12 +17,12 @@ PhotosOrganizer is a local web application that scans your photo and video folde
    - Review groups side-by-side (`←`/`→` to pick, `Enter` to confirm, `S` to skip). You can check **more than one** version (or click **Keep all**) to keep multiple versions, or click **Skip all** (keep 0) to exclude every copy in the group from the organized folder.
    - Click **Keep & remember as rule…** to save your criteria (e.g. highest resolution → preferred format → has GPS) and auto-resolve matching pending groups.
    - Download the duplicates report in **CSV**, **XLSX**, or **HTML**.
-3. **Events & Locations:** Open **Events** and click **Group events & geocode**.
+3. **Events & Locations:** Open **Events**, configure **Max day gap** (default `3` days) and **Group by meaningful source folder** (keeps trips like `BergamoComo2018\100_2007\` together), and click **Group events & geocode**.
    - GPS-tagged photos are reverse-geocoded offline into English country, region, and city names, and propagated to nearby untagged photos in the same event.
    - View geotagged photos on the **Map** page.
    - For groups without GPS, configure your LLM provider (Gemini, OpenAI, or local Ollama) and API key in **Settings**, then click **Ask AI** on the **Events** page. Only 1–3 representative photos per group are sent (downscaled, EXIF stripped).
-   - You can manually edit any group's location, split a group, or click **Ask AI again**.
+   - You can manually edit any group's name/location, split a group, check 2+ groups and click **Merge selected**, or click **Ask AI again**.
 4. **Search:** Open **Search**, click **Build / refresh search index**, and query by description, landmark, country, or media type.
-5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{year}/{month:02}/{country|"Unknown location"}/{city|region|natural_area|"Other"}{" - " + landmark?}/{format}`), optionally enable **Use LLM to extract meaningful parts of source paths** (click **Extract source-path labels (AI)** and review/edit any label), click **Preview folder tree**, and then **Copy files to target**.
+5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{year}/{month:02}/{country|"Unknown location"}/{city|region|natural_area|"Other"}{" - " + landmark?}/{format}`), optionally enable **Rename copied files with chronological + place convention** (`YYYYMMDD_HHMMSS_Country_Place_OrigStem.ext`) and/or **Use LLM to extract meaningful parts of source paths**, click **Preview folder tree**, and then **Copy files to target**.
    - A `manifest.csv` mapping every original path to its verified copy is written in the target folder.
    - After verifying the organized output, you can optionally run `move_originals_to_backup.ps1 -DryRun` to preview moving originals into a single backup directory.

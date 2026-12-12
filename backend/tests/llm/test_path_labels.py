@@ -12,8 +12,24 @@ from photos_organizer.config import LlmSettings, Settings
 from photos_organizer.db.models import File, PathLabelCache, SourceFolder
 from photos_organizer.llm.base import MockVisionProvider, PathLabelBatch, PathLabelItem
 from photos_organizer.llm.path_labels import extract_missing_path_labels, get_path_labels_map
-from photos_organizer.llm.providers import GeminiProvider, OllamaProvider, OpenAIProvider
+from photos_organizer.llm.providers import (
+    GeminiProvider,
+    OllamaProvider,
+    OpenAIProvider,
+    _gemini_schema,
+)
 from photos_organizer.main import create_app
+
+
+def test_gemini_schema_inlines_refs_and_removes_unsupported_keys() -> None:
+    from photos_organizer.llm.base import LocationGuess
+
+    for model in (PathLabelBatch, LocationGuess):
+        raw = _gemini_schema(model.model_json_schema())
+        dumped = str(raw)
+        assert "$defs" not in dumped
+        assert "$ref" not in dumped
+        assert "anyOf" not in dumped
 
 
 async def test_providers_extract_path_labels_mock_transport() -> None:

@@ -28,6 +28,10 @@ export function OrganizePage() {
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   const [targetDir, setTargetDir] = useState("");
   const [template, setTemplate] = useState("");
+  const [renameFiles, setRenameFiles] = useState(false);
+  const [filenameTemplate, setFilenameTemplate] = useState(
+    "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}",
+  );
   const [useSourcePath, setUseSourcePath] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
   const [previewData, setPreviewData] = useState<OrganizePreview | null>(null);
@@ -42,6 +46,8 @@ export function OrganizePage() {
     if (!settings.data) return;
     setTargetDir(settings.data.target_dir ?? "");
     setTemplate(settings.data.folder_template);
+    setRenameFiles(settings.data.rename_files);
+    setFilenameTemplate(settings.data.filename_template);
     setUseSourcePath(settings.data.use_source_path_context);
   }, [settings.data]);
 
@@ -50,11 +56,15 @@ export function OrganizePage() {
       await api.updateSettings({
         target_dir: targetDir,
         folder_template: template,
+        rename_files: renameFiles,
+        filename_template: filenameTemplate,
         use_source_path_context: useSourcePath,
       });
       return api.previewOrganize({
         target_dir: targetDir,
         folder_template: template,
+        rename_files: renameFiles,
+        filename_template: filenameTemplate,
         use_source_path_context: useSourcePath,
       });
     },
@@ -99,6 +109,18 @@ export function OrganizePage() {
         value={template}
         onChange={(e) => setTemplate(e.currentTarget.value)}
       />
+      <Checkbox
+        label="Rename copied files with chronological + place convention (originals untouched)"
+        checked={renameFiles}
+        onChange={(e) => setRenameFiles(e.currentTarget.checked)}
+      />
+      {renameFiles && (
+        <TextInput
+          label="Filename pattern (without extension)"
+          value={filenameTemplate}
+          onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
+        />
+      )}
       <Checkbox
         label="Use LLM to extract meaningful parts of source paths into destination folders"
         checked={useSourcePath}
@@ -203,6 +225,19 @@ export function OrganizePage() {
               </Badge>
             )}
           </Group>
+
+          {previewData.sample_files && previewData.sample_files.length > 0 && (
+            <Paper withBorder p="sm">
+              <Text size="sm" fw={500} mb={4}>
+                Sample output paths
+              </Text>
+              {previewData.sample_files.map((p) => (
+                <Text key={p} size="xs" ff="monospace">
+                  {p}
+                </Text>
+              ))}
+            </Paper>
+          )}
 
           <Paper withBorder p="sm">
             <Table striped>

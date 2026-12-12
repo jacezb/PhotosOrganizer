@@ -104,6 +104,7 @@ async def analyze_group(
         prev_hint = prev_grp.location_json if prev_grp else None
         hints: dict[str, object] = {
             "date": grp.start.strftime("%Y-%m-%d") if grp.start else None,
+            "folder_name": grp.name,
             "previous_group_location": prev_hint,
         }
 
