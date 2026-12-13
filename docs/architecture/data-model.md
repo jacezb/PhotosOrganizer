@@ -26,7 +26,7 @@ One physical file. Columns: `id`, `path` (unique), `size`, `mtime`, `sha256`, `k
 
 ### asset
 A photo or video, possibly a bundle of several files (RAW+JPEG, Live Photo). Columns: `id`, `taken_at`, `date_source`
-(`exif|quicktime|filename|mtime`), `lat`, `lon`, `loc_source` (`gps|propagated|llm|manual`), `country`, `region`, `city`,
+(`exif|quicktime|filename|path|mtime`), `lat`, `lon`, `loc_source` (`gps|propagated|llm|manual`), `country`, `region`, `city`,
 `place`, `width`, `height`, `camera`, `media_kind` (`photo|video`), `duration` (seconds, videos), `phash`, `dhash`, `dup_group_id`, `event_group_id`.
 
 ### dup_group

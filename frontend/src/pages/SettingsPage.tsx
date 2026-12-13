@@ -16,6 +16,12 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, DUP_KIND_OPTIONS, type DupKind } from "../api/client";
+import {
+  FALLBACK_DEFAULT_FILENAME_TEMPLATE,
+  FALLBACK_DEFAULT_FOLDER_TEMPLATE,
+  TemplateHelp,
+  toggleSourceContextInTemplate,
+} from "../components/TemplateHelp";
 
 export function SettingsPage() {
   const qc = useQueryClient();
@@ -108,15 +114,45 @@ export function SettingsPage() {
         value={targetDir}
         onChange={(e) => setTargetDir(e.currentTarget.value)}
       />
-      <TextInput
-        label="Folder template (must end with {format})"
-        value={template}
-        onChange={(e) => setTemplate(e.currentTarget.value)}
-      />
+      <Stack gap={4}>
+        <Group align="end" wrap="nowrap">
+          <TextInput
+            style={{ flex: 1 }}
+            label="Folder template (every destination path level; default ends with {format})"
+            value={template}
+            onChange={(e) => setTemplate(e.currentTarget.value)}
+          />
+          <Button
+            variant="default"
+            disabled={
+              template ===
+              (settings.data?.default_folder_template ?? FALLBACK_DEFAULT_FOLDER_TEMPLATE)
+            }
+            onClick={() => {
+              const def =
+                settings.data?.default_folder_template ?? FALLBACK_DEFAULT_FOLDER_TEMPLATE;
+              setTemplate(def);
+              setUseSourcePath(def.includes("{source_context}"));
+            }}
+          >
+            Reset to default
+          </Button>
+        </Group>
+        <TemplateHelp
+          mode="folder"
+          onInsert={(tok) =>
+            setTemplate((cur) => (cur ? `${cur.replace(/\/+$/, "")}/${tok}` : tok))
+          }
+        />
+      </Stack>
       <Checkbox
-        label="Extract meaningful source-path labels via LLM and append to destination folders"
+        label="Extract meaningful source-path labels via LLM (adds/removes {source_context} in Folder template)"
         checked={useSourcePath}
-        onChange={(e) => setUseSourcePath(e.currentTarget.checked)}
+        onChange={(e) => {
+          const checked = e.currentTarget.checked;
+          setUseSourcePath(checked);
+          setTemplate((cur) => toggleSourceContextInTemplate(cur, checked));
+        }}
       />
       <Checkbox
         label="Rename copied files with chronological + place convention"
@@ -124,11 +160,34 @@ export function SettingsPage() {
         onChange={(e) => setRenameFiles(e.currentTarget.checked)}
       />
       {renameFiles && (
-        <TextInput
-          label="Filename pattern (without extension)"
-          value={filenameTemplate}
-          onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
-        />
+        <Stack gap={4}>
+          <Group align="end" wrap="nowrap">
+            <TextInput
+              style={{ flex: 1 }}
+              label="Filename pattern (without extension)"
+              value={filenameTemplate}
+              onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
+            />
+            <Button
+              variant="default"
+              disabled={
+                filenameTemplate ===
+                (settings.data?.default_filename_template ?? FALLBACK_DEFAULT_FILENAME_TEMPLATE)
+              }
+              onClick={() =>
+                setFilenameTemplate(
+                  settings.data?.default_filename_template ?? FALLBACK_DEFAULT_FILENAME_TEMPLATE,
+                )
+              }
+            >
+              Reset to default
+            </Button>
+          </Group>
+          <TemplateHelp
+            mode="filename"
+            onInsert={(tok) => setFilenameTemplate((cur) => (cur ? `${cur}_${tok}` : tok))}
+          />
+        </Stack>
       )}
       <Divider label="Event grouping" labelPosition="left" />
       <NumberInput

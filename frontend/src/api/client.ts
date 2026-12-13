@@ -147,6 +147,7 @@ export interface EventSummary {
   status: string;
   location: LocationInfo | null;
   count: number;
+  has_gps?: boolean;
   cover_asset_ids: number[];
   loc_sources: string[];
 }
@@ -158,6 +159,9 @@ export interface EventDetail {
   end: string | null;
   status: string;
   location: LocationInfo | null;
+  total_members?: number;
+  offset?: number;
+  limit?: number;
   members: Asset[];
 }
 
@@ -219,12 +223,23 @@ export const api = {
     if (params?.limit !== undefined) q.set("limit", String(params.limit));
     return request<{ total: number; items: EventSummary[] }>(`/api/events?${q.toString()}`);
   },
-  getEvent: (id: number) => request<EventDetail>(`/api/events/${id}`),
+  getEvent: (id: number, offset = 0, limit = 120) =>
+    request<EventDetail>(`/api/events/${id}?offset=${offset}&limit=${limit}`),
   updateEventLocation: (id: number, loc: LocationInfo) =>
     request<{ status: string; location: LocationInfo }>(`/api/events/${id}/location`, {
       method: "PATCH",
       body: JSON.stringify(loc),
     }),
+  renameEvent: (id: number, name: string) =>
+    request<{ id: number; name: string }>(`/api/events/${id}/name`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  regeocodeEvent: (id: number) =>
+    request<{ status: string; name: string | null; location: LocationInfo; gps_assets: number }>(
+      `/api/events/${id}/geocode`,
+      { method: "POST" },
+    ),
   splitEvent: (id: number, asset_ids: number[]) =>
     request<{ new_group_id: number }>(`/api/events/${id}/split`, {
       method: "POST",
@@ -258,8 +273,10 @@ export const api = {
     request<{
       target_dir: string | null;
       folder_template: string;
+      default_folder_template: string;
       rename_files: boolean;
       filename_template: string;
+      default_filename_template: string;
       use_source_path_context: boolean;
       source_path_position: "before_format" | "after_format";
       format_map: Record<string, string>;

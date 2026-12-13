@@ -18,7 +18,7 @@ from photos_organizer.api import (
     routes_search,
     routes_sources,
 )
-from photos_organizer.config import Settings
+from photos_organizer.config import Settings, load_persisted_settings
 from photos_organizer.db.session import init_db, make_engine, make_session_factory
 from photos_organizer.jobs.pipeline import (
     make_dedup_job,
@@ -33,7 +33,7 @@ from photos_organizer.jobs.runner import JobRunner
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
-    settings = settings or Settings()
+    settings = load_persisted_settings(settings)
     engine = make_engine(settings.db_path)
     init_db(engine)
     app = FastAPI(title="PhotosOrganizer", version=__version__)
@@ -45,9 +45,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.runner.register("dedup", make_dedup_job(settings, app.state.session_factory))
     app.state.runner.register("events", make_events_job(settings, app.state.session_factory))
     app.state.runner.register("llm", make_llm_job(settings, app.state.session_factory))
-    app.state.runner.register(
-        "path_labels", make_path_labels_job(settings, app.state.session_factory)
-    )
     app.state.runner.register(
         "path_labels", make_path_labels_job(settings, app.state.session_factory)
     )

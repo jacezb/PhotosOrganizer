@@ -324,6 +324,19 @@
         "title": "PreviewRequest",
         "type": "object"
       },
+      "RenameBody": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RenameBody",
+        "type": "object"
+      },
       "ResolveBody": {
         "properties": {
           "kept_asset_id": {
@@ -1103,6 +1116,26 @@
               "title": "Group Id",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 120,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1130,6 +1163,50 @@
           }
         },
         "summary": "Get Event",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{group_id}/geocode": {
+      "post": {
+        "operationId": "geocode_event_api_events__group_id__geocode_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Geocode Event Api Events  Group Id  Geocode Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Geocode Event",
         "tags": [
           "events"
         ]
@@ -1240,6 +1317,60 @@
           }
         },
         "summary": "Merge Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{group_id}/name": {
+      "patch": {
+        "operationId": "rename_event_api_events__group_id__name_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rename Event Api Events  Group Id  Name Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Event",
         "tags": [
           "events"
         ]

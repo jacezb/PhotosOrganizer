@@ -181,3 +181,12 @@ async def test_llm_api_estimate_reask_and_settings(
 
         st = (await c.get("/api/settings")).json()
         assert st["llm"]["provider"] == "mock"
+
+        # Concurrent reask calls on multiple event groups must both succeed without interrupting each other
+        all_events = (await c.get("/api/events")).json()["items"]
+        assert len(all_events) >= 2
+        r1, r2 = await asyncio.gather(
+            c.post(f"/api/events/{all_events[0]['id']}/reask?num_reps=1"),
+            c.post(f"/api/events/{all_events[1]['id']}/reask?num_reps=1"),
+        )
+        assert r1.status_code == 200 and r2.status_code == 200

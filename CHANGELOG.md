@@ -27,7 +27,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Optional LLM source-path extraction (`use_source_path_context`): batches unique relative source folders into text-only LLM requests, caches in `path_label_cache`, supports manual overrides, and inserts `{source_context}` before `{format}`.
 - Previous-group history in duplicate review (`GET /api/duplicates/{id}`, **Previous (P)** / `Backspace`, **Back to previous group**) so users can return to recently resolved groups.
 - Improved event grouping (`events/folder_key.py`, date-indexed `max_gap_days=3` Union-Find, `EventGroup.name`, `folder_name` LLM hint, `use_event_start_date`, 72h GPS propagation), multi-group merge (`POST /api/events/merge` + Events UI checkboxes), and optional chronological + place filename renaming (`rename_files`, `filename_template`).
+- Persisted user settings across restarts in `<data_dir>/settings.json` (API keys remain in OS keyring).
+- Paginated `GET /api/events/{group_id}` (`offset`/`limit`/`total_members`) and Inspect / Split modal pagination + loading state.
+- Date extraction from relative folder paths (`date_source="path"`) and expanded filename patterns (`DD-MM-YYYY`, `DDMMYYYY`, `DD-MM-YY`) before falling back to file `mtime`.
+- Explicit folder template editing on Organize & Settings: removed hidden `{source_context}` auto-injection (toggling source-path extraction visibly adds/removes `{source_context}` in the template), added `{place}` token, interactive keyword & syntax reference (`TemplateHelp`), and **Reset to default** buttons for folder and filename templates.
 
 ### Changed
+- Event-based folder organization: default folder template is now `{event_name|city|region|natural_area|"Other"}` (one folder per Event group with all file formats together, no trailing `{format}` subfolder by default).
+- Event groups without a meaningful source folder are auto-named by location (e.g. `Rome - Colosseum`), falling back to date or `Event #<id>`, with inline renaming (`PATCH /api/events/{id}/name`), GPS re-geocoding (`POST /api/events/{id}/geocode`), concurrent non-interrupting per-card **Ask AI again** & **Location from GPS** execution (`asyncio.to_thread` + SQLite `busy_timeout`), and persistent/separated Organize folder tree preview (`FolderTreePreview`).
 - Configurable 4-criterion duplicate detection (`exact_binary`, `different_format`, `different_resolution`,
   `graphical_adjusted`) with ZNCC + Sobel geometry check rejecting crops/flips, updated Settings/Duplicates UI, and ADR 0005.

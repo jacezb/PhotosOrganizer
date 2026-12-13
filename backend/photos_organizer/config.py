@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
@@ -12,10 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 KEYRING_SERVICE = "photos-organizer"
 
-DEFAULT_TEMPLATE = (
-    '{year}/{month:02}/{country|"Unknown location"}/'
-    '{city|region|natural_area|"Other"}{" - " + landmark?}/{format}'
-)
+DEFAULT_TEMPLATE = '{event_name|city|region|natural_area|"Other"}'
+
+DEFAULT_FILENAME_TEMPLATE = "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}"
 
 DEFAULT_FORMAT_MAP: dict[str, str] = {
     "jpeg": "JPG",
@@ -97,7 +97,7 @@ class Settings(BaseSettings):
         False, description="Rename copied files using filename_template (originals untouched)."
     )
     filename_template: str = Field(
-        "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}",
+        DEFAULT_FILENAME_TEMPLATE,
         description="Filename pattern (without extension) when rename_files is enabled.",
     )
     use_source_path_context: bool = Field(
@@ -133,3 +133,57 @@ def get_api_key(provider: str) -> str | None:
 
 def set_api_key(provider: str, key: str) -> None:
     keyring.set_password(KEYRING_SERVICE, provider, key)
+
+
+PERSISTED_SETTING_FIELDS: frozenset[str] = frozenset(
+    {
+        "target_dir",
+        "folder_template",
+        "rename_files",
+        "filename_template",
+        "use_source_path_context",
+        "source_path_position",
+        "format_map",
+        "grouping",
+        "dedup",
+        "llm",
+        "embedding_model",
+        "nominatim_enabled",
+    }
+)
+
+
+def settings_file_path(data_dir: Path) -> Path:
+    return data_dir / "settings.json"
+
+
+def save_persisted_settings(settings: Settings) -> Path:
+    """Persist user-configurable settings to ``<data_dir>/settings.json`` (no secrets)."""
+    path = settings_file_path(settings.data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = settings.model_dump(mode="json", include=set(PERSISTED_SETTING_FIELDS))
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def load_persisted_settings(base: Settings | None = None) -> Settings:
+    """Load persisted settings from ``<data_dir>/settings.json`` over *base* (or defaults)."""
+    s = base or Settings()
+    path = settings_file_path(s.data_dir)
+    if not path.is_file():
+        return s
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return s
+    if not isinstance(raw, dict):
+        return s
+    filtered = {k: v for k, v in raw.items() if k in PERSISTED_SETTING_FIELDS}
+    if not filtered:
+        return s
+    merged = s.model_dump()
+    merged.update(filtered)
+    try:
+        return Settings.model_validate(merged)
+    except ValueError:
+        return s

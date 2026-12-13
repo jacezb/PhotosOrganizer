@@ -9,8 +9,16 @@ from datetime import datetime
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import GroupingSettings
-from photos_organizer.db.models import Asset, EventGroup, File, PathLabelCache, SourceFolder
-from photos_organizer.events.folder_key import meaningful_folder_key
+from photos_organizer.db.models import (
+    Asset,
+    EventGroup,
+    File,
+    LlmResult,
+    PathLabelCache,
+    SourceFolder,
+)
+from photos_organizer.events.folder_key import meaningful_folder_bucket
+from photos_organizer.events.naming import deduplicate_group_name, location_group_name
 from photos_organizer.llm.path_labels import normalize_rel_dir
 
 
@@ -75,8 +83,8 @@ def build_event_groups(
     max_gap_s = cfg.max_gap_days * 86400.0
 
     with sf() as s:
-        for a in s.query(Asset):
-            a.event_group_id = None
+        s.query(Asset).update({Asset.event_group_id: None})
+        s.query(LlmResult).update({LlmResult.event_group_id: None})
         s.query(EventGroup).delete()
         s.flush()
 
@@ -88,34 +96,72 @@ def build_event_groups(
         by_id = {a.id: a for a in assets}
         uf = _UnionFind(list(by_id))
 
-        # 1. Date-indexed proximity: union consecutive dated photos within max_gap_days
-        dated = [a for a in assets if a.taken_at is not None]
+        # 1. Identify meaningful source directory buckets and immediate relative dirs
+        asset_bucket: dict[int, str] = {}
+        asset_folder: dict[int, str] = {}
+        asset_rel_dir: dict[int, str] = {}
+        sources = {x.id: x.path for x in s.query(SourceFolder).all()}
+        cached_labels = {r.rel_dir: r.label for r in s.query(PathLabelCache).all()}
+        folder_buckets: dict[str, list[int]] = defaultdict(list)
+
+        for f in s.query(File).filter(File.asset_id.isnot(None), File.kind != "sidecar"):
+            assert f.asset_id is not None
+            rd = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
+            if f.asset_id not in asset_rel_dir:
+                asset_rel_dir[f.asset_id] = rd
+            if cfg.group_by_meaningful_folder and f.asset_id not in asset_bucket:
+                res = meaningful_folder_bucket(rd, cached_labels)
+                if res is not None:
+                    bucket, display_name = res
+                    asset_bucket[f.asset_id] = bucket
+                    asset_folder[f.asset_id] = display_name
+                    folder_buckets[bucket].append(f.asset_id)
+
+        # Union all assets sharing the same meaningful ancestor folder
+        for aids in folder_buckets.values():
+            for idx in range(1, len(aids)):
+                uf.union(aids[0], aids[idx])
+
+        # Track which meaningful folder each Union-Find root owns so date proximity
+        # never merges two different named trip folders (directly or transitively).
+        root_bucket: dict[int, str] = {}
+        for aid, bucket in asset_bucket.items():
+            root_bucket[uf.find(aid)] = bucket
+
+        # 2. Date-indexed proximity: union consecutive assets with exact capture dates
+        # (exclude mtime fallback and coarse folder-level path dates from chaining unrelated folders)
+        dated = [
+            a
+            for a in assets
+            if a.taken_at is not None and a.date_source not in ("mtime", "path")
+        ]
         for idx in range(1, len(dated)):
             prev, cur = dated[idx - 1], dated[idx]
             assert prev.taken_at is not None and cur.taken_at is not None
-            if (cur.taken_at - prev.taken_at).total_seconds() <= max_gap_s:
-                uf.union(prev.id, cur.id)
+            if (cur.taken_at - prev.taken_at).total_seconds() > max_gap_s:
+                continue
+            rp, rc = uf.find(prev.id), uf.find(cur.id)
+            if rp == rc:
+                continue
+            bp, bc = root_bucket.get(rp), root_bucket.get(rc)
+            if bp is not None and bc is not None and bp != bc:
+                continue
+            uf.union(rp, rc)
+            new_root = uf.find(rp)
+            merged_bucket = bp or bc
+            if merged_bucket is not None:
+                root_bucket[new_root] = merged_bucket
 
-        # 2. Meaningful source directory grouping
-        asset_folder: dict[int, str] = {}
-        if cfg.group_by_meaningful_folder:
-            sources = {x.id: x.path for x in s.query(SourceFolder).all()}
-            cached_labels = {r.rel_dir: r.label for r in s.query(PathLabelCache).all()}
-            folder_buckets: dict[str, list[int]] = defaultdict(list)
-
-            for f in s.query(File).filter(File.asset_id.isnot(None), File.kind != "sidecar"):
-                assert f.asset_id is not None
-                if f.asset_id in asset_folder:
-                    continue
-                rd = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
-                key = meaningful_folder_key(rd, cached_labels)
-                if key:
-                    asset_folder[f.asset_id] = key
-                    folder_buckets[key.lower()].append(f.asset_id)
-
-            for aids in folder_buckets.values():
-                for idx in range(1, len(aids)):
-                    uf.union(aids[0], aids[idx])
+        # 2b. mtime/path-only assets without a meaningful folder stay grouped by immediate directory
+        mtime_dir_buckets: dict[str, list[int]] = defaultdict(list)
+        for a in assets:
+            if a.date_source in ("mtime", "path") and a.id not in asset_bucket:
+                rd = asset_rel_dir.get(a.id, "")
+                if rd:
+                    mtime_dir_buckets[rd.lower()].append(a.id)
+        for aids in mtime_dir_buckets.values():
+            for idx in range(1, len(aids)):
+                uf.union(aids[0], aids[idx])
 
         # 3. Materialize components; split non-folder components on large GPS jumps
         components: dict[int, list[Asset]] = defaultdict(list)
@@ -126,8 +172,8 @@ def build_event_groups(
         for members in components.values():
             members.sort(key=lambda a: (a.taken_at or datetime.max, a.id))
             folder_names = [asset_folder[m.id] for m in members if m.id in asset_folder]
-            distinct_folders = {fn.lower() for fn in folder_names}
-            if len(distinct_folders) == 1:
+            distinct_buckets = {asset_bucket[m.id] for m in members if m.id in asset_bucket}
+            if len(distinct_buckets) == 1:
                 # Single named trip folder: keep all photos together (don't split on GPS jumps)
                 common_name: str | None = Counter(folder_names).most_common(1)[0][0]
                 final_groups.append((members, common_name))
@@ -138,21 +184,66 @@ def build_event_groups(
 
         final_groups.sort(
             key=lambda pair: (
-                min((m.taken_at for m in pair[0] if m.taken_at is not None), default=datetime.max),
+                min(
+                    (
+                        m.taken_at
+                        for m in pair[0]
+                        if m.taken_at is not None and m.date_source != "mtime"
+                    ),
+                    default=min(
+                        (m.taken_at for m in pair[0] if m.taken_at is not None),
+                        default=datetime.max,
+                    ),
+                ),
                 pair[0][0].id,
             )
         )
 
         for members, name in final_groups:
-            times = [m.taken_at for m in members if isinstance(m.taken_at, datetime)]
+            exact_times = [
+                m.taken_at
+                for m in members
+                if isinstance(m.taken_at, datetime) and m.date_source not in ("mtime", "path")
+            ]
+            path_times = [
+                m.taken_at
+                for m in members
+                if isinstance(m.taken_at, datetime) and m.date_source == "path"
+            ]
+            times = (
+                exact_times
+                or path_times
+                or [m.taken_at for m in members if isinstance(m.taken_at, datetime)]
+            )
+            grp_start = min(times) if times else None
+            grp_end = max(times) if times else None
             grp = EventGroup(
                 name=name,
-                start=min(times) if times else None,
-                end=max(times) if times else None,
+                start=grp_start,
+                end=grp_end,
                 status="llm_pending",
             )
             s.add(grp)
             s.flush()
+            if not grp.name:
+                loc_member = next(
+                    (m for m in members if m.city or m.place or m.region or m.country),
+                    None,
+                )
+                loc = (
+                    {
+                        "country": loc_member.country,
+                        "region": loc_member.region,
+                        "city": loc_member.city,
+                        "place": loc_member.place,
+                    }
+                    if loc_member is not None
+                    else None
+                )
+                candidate = location_group_name(loc, start=grp_start, group_id=grp.id)
+                grp.name = deduplicate_group_name(s, candidate, exclude_id=grp.id)
+            else:
+                grp.name = deduplicate_group_name(s, grp.name, exclude_id=grp.id)
             for m in members:
                 m.event_group_id = grp.id
         s.commit()

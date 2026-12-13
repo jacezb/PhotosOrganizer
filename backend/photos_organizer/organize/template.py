@@ -58,8 +58,13 @@ def asset_tokens(
         "city": a.city,
         "district": district,
         "landmark": landmark,
+        "place": a.place or landmark,
         "natural_area": natural_area,
-        "event_name": event.name if (event and event.name) else None,
+        "event_name": (
+            event.name
+            if (event and event.name)
+            else (f"Event {event.id}" if event else None)
+        ),
         "camera": a.camera,
         "media_type": a.media_kind,
         "source_context": source_context,

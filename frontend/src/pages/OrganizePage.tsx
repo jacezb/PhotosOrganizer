@@ -11,15 +11,59 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type OrganizePreview } from "../api/client";
+import { FolderTreePreview } from "../components/FolderTreePreview";
+import {
+  FALLBACK_DEFAULT_FILENAME_TEMPLATE,
+  FALLBACK_DEFAULT_FOLDER_TEMPLATE,
+  TemplateHelp,
+  toggleSourceContextInTemplate,
+} from "../components/TemplateHelp";
 
-function formatGB(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+type PreviewState = { isPending: boolean; error: string | null };
+let previewState: PreviewState = { isPending: false, error: null };
+const previewListeners = new Set<() => void>();
+
+function setPreviewState(next: PreviewState) {
+  previewState = next;
+  previewListeners.forEach((fn) => fn());
+}
+
+function subscribePreview(fn: () => void) {
+  previewListeners.add(fn);
+  return () => previewListeners.delete(fn);
+}
+
+function getPreviewSnapshot() {
+  return previewState;
+}
+
+async function runOrganizePreview(
+  qc: QueryClient,
+  params: {
+    target_dir: string;
+    folder_template: string;
+    rename_files: boolean;
+    filename_template: string;
+    use_source_path_context: boolean;
+  },
+) {
+  if (previewState.isPending) return;
+  setPreviewState({ isPending: true, error: null });
+  try {
+    await api.updateSettings(params);
+    const data = await api.previewOrganize(params);
+    qc.setQueryData(["organize-preview"], data);
+    setPreviewState({ isPending: false, error: null });
+  } catch (err: unknown) {
+    setPreviewState({
+      isPending: false,
+      error: err instanceof Error ? err.message : "Failed to preview folder tree",
+    });
+  }
 }
 
 export function OrganizePage() {
@@ -34,7 +78,14 @@ export function OrganizePage() {
   );
   const [useSourcePath, setUseSourcePath] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
-  const [previewData, setPreviewData] = useState<OrganizePreview | null>(null);
+
+  const previewQuery = useQuery<OrganizePreview | null>({
+    queryKey: ["organize-preview"],
+    queryFn: () => qc.getQueryData<OrganizePreview>(["organize-preview"]) ?? null,
+    enabled: false,
+    staleTime: Infinity,
+  });
+  const previewData = previewQuery.data ?? null;
 
   const pathLabels = useQuery({
     queryKey: ["path-labels"],
@@ -51,25 +102,20 @@ export function OrganizePage() {
     setUseSourcePath(settings.data.use_source_path_context);
   }, [settings.data]);
 
-  const preview = useMutation({
-    mutationFn: async () => {
-      await api.updateSettings({
-        target_dir: targetDir,
-        folder_template: template,
-        rename_files: renameFiles,
-        filename_template: filenameTemplate,
-        use_source_path_context: useSourcePath,
-      });
-      return api.previewOrganize({
-        target_dir: targetDir,
-        folder_template: template,
-        rename_files: renameFiles,
-        filename_template: filenameTemplate,
-        use_source_path_context: useSourcePath,
-      });
-    },
-    onSuccess: (data) => setPreviewData(data),
-  });
+  const { isPending: previewPending, error: previewError } = useSyncExternalStore(
+    subscribePreview,
+    getPreviewSnapshot,
+  );
+
+  const handlePreview = () => {
+    void runOrganizePreview(qc, {
+      target_dir: targetDir,
+      folder_template: template,
+      rename_files: renameFiles,
+      filename_template: filenameTemplate,
+      use_source_path_context: useSourcePath,
+    });
+  };
 
   const runPathLabels = useMutation({
     mutationFn: async () => {
@@ -90,6 +136,19 @@ export function OrganizePage() {
     onSuccess: () => nav("/jobs"),
   });
 
+  const defaultFolderTemplate =
+    settings.data?.default_folder_template ?? FALLBACK_DEFAULT_FOLDER_TEMPLATE;
+  const defaultFilenameTemplate =
+    settings.data?.default_filename_template ?? FALLBACK_DEFAULT_FILENAME_TEMPLATE;
+
+  const insertFolderToken = (token: string) => {
+    setTemplate((cur) => (cur ? `${cur.replace(/\/+$/, "")}/${token}` : token));
+  };
+
+  const insertFilenameToken = (token: string) => {
+    setFilenameTemplate((cur) => (cur ? `${cur}_${token}` : token));
+  };
+
   return (
     <Stack>
       <Title order={2}>Organize &amp; Copy</Title>
@@ -104,27 +163,61 @@ export function OrganizePage() {
         value={targetDir}
         onChange={(e) => setTargetDir(e.currentTarget.value)}
       />
-      <TextInput
-        label="Folder template (default ends with {format})"
-        value={template}
-        onChange={(e) => setTemplate(e.currentTarget.value)}
-      />
+      <Stack gap={4}>
+        <Group align="end" wrap="nowrap">
+          <TextInput
+            style={{ flex: 1 }}
+            label="Folder template (destination path under target folder; default uses {event_name})"
+            value={template}
+            onChange={(e) => setTemplate(e.currentTarget.value)}
+          />
+          <Button
+            variant="default"
+            disabled={template === defaultFolderTemplate}
+            onClick={() => {
+              setTemplate(defaultFolderTemplate);
+              setUseSourcePath(defaultFolderTemplate.includes("{source_context}"));
+            }}
+          >
+            Reset to default
+          </Button>
+        </Group>
+        <TemplateHelp mode="folder" onInsert={insertFolderToken} />
+      </Stack>
+
       <Checkbox
         label="Rename copied files with chronological + place convention (originals untouched)"
         checked={renameFiles}
         onChange={(e) => setRenameFiles(e.currentTarget.checked)}
       />
       {renameFiles && (
-        <TextInput
-          label="Filename pattern (without extension)"
-          value={filenameTemplate}
-          onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
-        />
+        <Stack gap={4}>
+          <Group align="end" wrap="nowrap">
+            <TextInput
+              style={{ flex: 1 }}
+              label="Filename pattern (without extension)"
+              value={filenameTemplate}
+              onChange={(e) => setFilenameTemplate(e.currentTarget.value)}
+            />
+            <Button
+              variant="default"
+              disabled={filenameTemplate === defaultFilenameTemplate}
+              onClick={() => setFilenameTemplate(defaultFilenameTemplate)}
+            >
+              Reset to default
+            </Button>
+          </Group>
+          <TemplateHelp mode="filename" onInsert={insertFilenameToken} />
+        </Stack>
       )}
       <Checkbox
-        label="Use LLM to extract meaningful parts of source paths into destination folders"
+        label="Use LLM to extract meaningful parts of source paths (adds/removes {source_context} in Folder template)"
         checked={useSourcePath}
-        onChange={(e) => setUseSourcePath(e.currentTarget.checked)}
+        onChange={(e) => {
+          const checked = e.currentTarget.checked;
+          setUseSourcePath(checked);
+          setTemplate((cur) => toggleSourceContextInTemplate(cur, checked));
+        }}
       />
 
       {useSourcePath && (
@@ -184,7 +277,7 @@ export function OrganizePage() {
       )}
 
       <Group>
-        <Button onClick={() => preview.mutate()} loading={preview.isPending} disabled={!targetDir}>
+        <Button onClick={handlePreview} loading={previewPending} disabled={!targetDir || previewPending}>
           Preview folder tree
         </Button>
         {previewData && (
@@ -199,66 +292,9 @@ export function OrganizePage() {
         )}
       </Group>
 
-      {preview.error && <Alert color="red">{(preview.error as Error).message}</Alert>}
+      {previewError && <Alert color="red">{previewError}</Alert>}
 
-      {previewData && (
-        <Stack>
-          {!previewData.format_is_last && (
-            <Alert color="yellow">
-              Template does not end with {"{format}"}. Keeping {"{format}"} last is recommended.
-            </Alert>
-          )}
-          {!previewData.enough_space && (
-            <Alert color="red">Not enough free disk space on target drive.</Alert>
-          )}
-          <Group>
-            <Badge size="lg">{previewData.file_count} files to copy</Badge>
-            <Badge size="lg" color="orange">
-              {previewData.excluded_duplicates} duplicates excluded
-            </Badge>
-            <Badge size="lg" variant="light">
-              Size: {formatGB(previewData.total_bytes)}
-            </Badge>
-            {previewData.free_bytes !== null && (
-              <Badge size="lg" variant="light" color={previewData.enough_space ? "green" : "red"}>
-                Free: {formatGB(previewData.free_bytes)}
-              </Badge>
-            )}
-          </Group>
-
-          {previewData.sample_files && previewData.sample_files.length > 0 && (
-            <Paper withBorder p="sm">
-              <Text size="sm" fw={500} mb={4}>
-                Sample output paths
-              </Text>
-              {previewData.sample_files.map((p) => (
-                <Text key={p} size="xs" ff="monospace">
-                  {p}
-                </Text>
-              ))}
-            </Paper>
-          )}
-
-          <Paper withBorder p="sm">
-            <Table striped>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Target folder</Table.Th>
-                  <Table.Th>Files</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {previewData.folders.map((f) => (
-                  <Table.Tr key={f.folder}>
-                    <Table.Td ff="monospace">{f.folder}</Table.Td>
-                    <Table.Td>{f.count}</Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
-          </Paper>
-        </Stack>
-      )}
+      {previewData && <FolderTreePreview preview={previewData} />}
     </Stack>
   );
 }

@@ -19,7 +19,6 @@ from photos_organizer.organize.sanitize import (
 )
 from photos_organizer.organize.template import (
     asset_tokens,
-    effective_template,
     render_filename,
     render_template,
 )
@@ -62,12 +61,8 @@ def build_copy_plan(
     excluded = 0
     used_paths: set[str] = set()
 
-    tpl = effective_template(
-        settings.folder_template,
-        use_source_path_context=settings.use_source_path_context,
-        position=settings.source_path_position,
-    )
-    need_path_labels = settings.use_source_path_context or "{source_context}" in tpl
+    tpl = settings.folder_template
+    need_path_labels = "{source_context}" in tpl
     path_labels = get_path_labels_map(sf) if need_path_labels else {}
 
     with sf() as s:

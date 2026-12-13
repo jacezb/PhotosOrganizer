@@ -6,7 +6,15 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.config import DupKind, Settings, get_api_key, set_api_key
+from photos_organizer.config import (
+    DEFAULT_FILENAME_TEMPLATE,
+    DEFAULT_TEMPLATE,
+    DupKind,
+    Settings,
+    get_api_key,
+    save_persisted_settings,
+    set_api_key,
+)
 from photos_organizer.db.models import PathLabelCache
 from photos_organizer.llm.analyzer import analyze_group, estimate_llm_cost
 from photos_organizer.llm.path_labels import collect_relative_dirs
@@ -78,8 +86,10 @@ def get_settings(request: Request) -> dict[str, object]:
     return {
         "target_dir": str(s.target_dir) if s.target_dir else None,
         "folder_template": s.folder_template,
+        "default_folder_template": DEFAULT_TEMPLATE,
         "rename_files": s.rename_files,
         "filename_template": s.filename_template,
+        "default_filename_template": DEFAULT_FILENAME_TEMPLATE,
         "use_source_path_context": s.use_source_path_context,
         "source_path_position": s.source_path_position,
         "format_map": s.format_map,
@@ -138,6 +148,7 @@ def update_settings(body: SettingsPatch, request: Request) -> dict[str, object]:
         s.dedup.geometry_min_similarity = body.dedup_geometry_min_similarity
     if body.dedup_content_max_rgb_mae is not None:
         s.dedup.content_max_rgb_mae = body.dedup_content_max_rgb_mae
+    save_persisted_settings(s)
     return get_settings(request)
 
 

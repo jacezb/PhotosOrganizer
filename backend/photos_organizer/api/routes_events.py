@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request
@@ -10,7 +11,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.api.routes_library import asset_dict
-from photos_organizer.db.models import Asset, EventGroup, File
+from photos_organizer.config import Settings
+from photos_organizer.db.models import Asset, EventGroup, File, LlmResult
+from photos_organizer.events.naming import deduplicate_group_name, location_group_name
+from photos_organizer.events.propagation import regeocode_event_from_gps
+from photos_organizer.geo.nominatim import NominatimClient
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -26,6 +31,10 @@ class LocationUpdate(BaseModel):
     region: str | None = None
     city: str | None = None
     place: str | None = None
+
+
+class RenameBody(BaseModel):
+    name: str
 
 
 class SplitBody(BaseModel):
@@ -87,6 +96,7 @@ def list_events(
                     "status": g.status,
                     "location": loc,
                     "count": len(members),
+                    "has_gps": any(m.lat is not None and m.lon is not None for m in members),
                     "cover_asset_ids": [m.id for m in members[:4]],
                     "loc_sources": sorted({m.loc_source or "none" for m in members}),
                 }
@@ -95,17 +105,24 @@ def list_events(
 
 
 @router.get("/events/{group_id}")
-def get_event(group_id: int, request: Request) -> dict[str, object]:
+def get_event(
+    group_id: int, request: Request, offset: int = 0, limit: int = 120
+) -> dict[str, object]:
+    limit = max(1, min(limit, 500))
+    offset = max(0, offset)
     with _sf(request)() as s:
         g = s.get(EventGroup, group_id)
         if g is None:
             raise HTTPException(404, "Event group not found")
-        members = (
-            s.query(Asset)
-            .filter(Asset.event_group_id == g.id)
-            .order_by(Asset.taken_at.asc(), Asset.id.asc())
-            .all()
-        )
+        q = s.query(Asset).filter(Asset.event_group_id == g.id)
+        total_members = q.count()
+        members = q.order_by(Asset.taken_at.asc(), Asset.id.asc()).offset(offset).limit(limit).all()
+        member_ids = [m.id for m in members]
+        files_by_asset: dict[int, list[File]] = defaultdict(list)
+        if member_ids:
+            for f in s.query(File).filter(File.asset_id.in_(member_ids)).all():
+                if f.asset_id is not None:
+                    files_by_asset[f.asset_id].append(f)
         return {
             "id": g.id,
             "name": g.name,
@@ -113,9 +130,10 @@ def get_event(group_id: int, request: Request) -> dict[str, object]:
             "end": g.end.isoformat() if g.end else None,
             "status": g.status,
             "location": json.loads(g.location_json) if g.location_json else None,
-            "members": [
-                asset_dict(m, s.query(File).filter(File.asset_id == m.id).all()) for m in members
-            ],
+            "total_members": total_members,
+            "offset": offset,
+            "limit": limit,
+            "members": [asset_dict(m, files_by_asset.get(m.id, [])) for m in members],
         }
 
 
@@ -147,6 +165,33 @@ def update_event_location(
     return {"status": "manual", "name": g.name, "location": loc}
 
 
+@router.patch("/events/{group_id}/name")
+def rename_event(group_id: int, body: RenameBody, request: Request) -> dict[str, object]:
+    cleaned = body.name.strip()
+    if not cleaned:
+        raise HTTPException(422, "Event name cannot be empty")
+    with _sf(request)() as s:
+        g = s.get(EventGroup, group_id)
+        if g is None:
+            raise HTTPException(404, "Event group not found")
+        g.name = cleaned
+        s.commit()
+        return {"id": g.id, "name": g.name}
+
+
+@router.post("/events/{group_id}/geocode")
+def geocode_event(group_id: int, request: Request) -> dict[str, object]:
+    settings: Settings = request.app.state.settings
+    sf = _sf(request)
+    nom = NominatimClient(sf) if settings.nominatim_enabled else None
+    try:
+        return regeocode_event_from_gps(sf, group_id, settings.grouping, nominatim=nom)
+    except KeyError:
+        raise HTTPException(404, "Event group not found") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
 @router.post("/events/{group_id}/split")
 def split_event(group_id: int, body: SplitBody, request: Request) -> dict[str, int]:
     if not body.asset_ids:
@@ -163,13 +208,30 @@ def split_event(group_id: int, body: SplitBody, request: Request) -> dict[str, i
         if not moving:
             raise HTTPException(422, "No matching assets in group")
         times = [m.taken_at for m in moving if isinstance(m.taken_at, datetime)]
+        new_start = min(times) if times else None
         new_grp = EventGroup(
-            start=min(times) if times else None,
+            start=new_start,
             end=max(times) if times else None,
             status="llm_pending",
         )
         s.add(new_grp)
         s.flush()
+        loc_member = next(
+            (m for m in moving if m.city or m.place or m.region or m.country),
+            None,
+        )
+        loc = (
+            {
+                "country": loc_member.country,
+                "region": loc_member.region,
+                "city": loc_member.city,
+                "place": loc_member.place,
+            }
+            if loc_member is not None
+            else None
+        )
+        candidate = location_group_name(loc, start=new_start, group_id=new_grp.id)
+        new_grp.name = deduplicate_group_name(s, candidate, exclude_id=new_grp.id)
         for m in moving:
             m.event_group_id = new_grp.id
         # Update original group bounds
@@ -211,6 +273,9 @@ def merge_many_events(body: MergeManyBody, request: Request) -> dict[str, int]:
                 continue
             for m in s.query(Asset).filter(Asset.event_group_id == g.id):
                 m.event_group_id = dst.id
+            s.query(LlmResult).filter(LlmResult.event_group_id == g.id).update(
+                {LlmResult.event_group_id: dst.id}
+            )
             s.delete(g)
 
         all_members = s.query(Asset).filter(Asset.event_group_id == dst.id).all()
@@ -241,6 +306,9 @@ def merge_events(group_id: int, body: MergeBody, request: Request) -> dict[str, 
             raise HTTPException(404, "Group not found")
         for m in s.query(Asset).filter(Asset.event_group_id == src.id):
             m.event_group_id = dst.id
+        s.query(LlmResult).filter(LlmResult.event_group_id == src.id).update(
+            {LlmResult.event_group_id: dst.id}
+        )
         all_members = s.query(Asset).filter(Asset.event_group_id == dst.id).all()
         times = [m.taken_at for m in all_members if isinstance(m.taken_at, datetime)]
         dst.start = min(times) if times else None

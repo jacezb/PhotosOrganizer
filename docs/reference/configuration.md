@@ -11,7 +11,7 @@ API keys are stored in the OS keyring (service `photos-organizer`), never in set
 | `host` | `PHOTOS_ORGANIZER_HOST` | `127.0.0.1` | Server bind address. |
 | `port` | `PHOTOS_ORGANIZER_PORT` | `8765` | Server port. |
 | `target_dir` | `PHOTOS_ORGANIZER_TARGET_DIR` | `None` | Root folder of the new structure. |
-| `folder_template` | `PHOTOS_ORGANIZER_FOLDER_TEMPLATE` | `{year}/{month:02}/{country\|"Unknown location"}/{city\|region\|natural_area\|"Other"}{" - " + landmark?}/{format}` | Target folder template. |
+| `folder_template` | `PHOTOS_ORGANIZER_FOLDER_TEMPLATE` | `{event_name\|city\|region\|natural_area\|"Other"}` | Target folder template. |
 | `rename_files` | `PHOTOS_ORGANIZER_RENAME_FILES` | `False` | Rename copied files using filename_template (originals untouched). |
 | `filename_template` | `PHOTOS_ORGANIZER_FILENAME_TEMPLATE` | `{date_compact}_{time_compact}_{country}_{city\|event_name\|place}_{orig_stem}` | Filename pattern (without extension) when rename_files is enabled. |
 | `use_source_path_context` | `PHOTOS_ORGANIZER_USE_SOURCE_PATH_CONTEXT` | `False` | Extract meaningful source-path folder labels via LLM for destination folders. |

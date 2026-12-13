@@ -78,6 +78,14 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-13 – Event-folder organization, inline rename, GPS re-geocode, and persistent Organize preview
+- Changed `DEFAULT_TEMPLATE` to `{event_name|city|region|natural_area|"Other"}` (one folder per Event group, all formats together; ADR 0004 superseded).
+- Added `events/naming.py` (location-based default group naming with date/ID fallback and deduplication), wired into `grouping.py`, `propagation.py`, `analyzer.py`, and `split_event`.
+- Added `PATCH /api/events/{id}/name` and `POST /api/events/{id}/geocode` (`regeocode_event_from_gps`), plus `has_gps` in `GET /api/events`.
+- Updated `EventsPage.tsx` (inline group rename, **Location from GPS** button, concurrent non-interrupting **Ask AI again** & **Location from GPS** via `Set<number>` state) and `OrganizePage.tsx` + `FolderTreePreview.tsx` (persisted `["organize-preview"]` query cache across tab switches).
+- Offloaded `analyze_group` image/DB work to `asyncio.to_thread` in `llm/analyzer.py` and configured SQLite `busy_timeout=15000` in `db/session.py` for concurrent multi-threaded requests.
+- Results: `pytest` 87 passed, `ruff` clean, `mypy` clean, `vitest` 5 passed, `vite build` ok.
+
 ### 2026-12-12 – Improved event grouping, multi-group merge, and filename convention
 - Added `events/folder_key.py`, date-indexed Union-Find (`max_gap_days=3.0`, `group_by_meaningful_folder=True`, `use_event_start_date=True`, `propagation_window_hours=72.0`), `EventGroup.name` (editable + LLM hint), `POST /api/events/merge` + Events UI checkboxes, and optional chronological + place filename renaming (`rename_files`, `filename_template`, `render_filename`).
 

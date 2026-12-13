@@ -157,7 +157,20 @@ async def test_path_labels_api_job_and_organize_preview(
         upd = await c.patch("/api/path-labels", json={"rel_dir": "trip", "label": "Krakow Weekend"})
         assert upd.status_code == 200 and upd.json()["origin"] == "manual"
 
-        prev = (
+        # Without {source_context} in folder_template, no hidden folder is injected
+        prev_hidden = (
             await c.post("/api/organize/preview", json={"use_source_path_context": True})
+        ).json()
+        assert not any("Krakow Weekend" in f["folder"] for f in prev_hidden["folders"])
+
+        # With explicit {source_context} in folder_template, it is rendered at that exact level
+        prev = (
+            await c.post(
+                "/api/organize/preview",
+                json={
+                    "folder_template": "{year}/{month:02}/{source_context}/{format}",
+                    "use_source_path_context": True,
+                },
+            )
         ).json()
         assert any("Krakow Weekend" in f["folder"] for f in prev["folders"])

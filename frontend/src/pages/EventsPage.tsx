@@ -1,9 +1,11 @@
 import {
+  Alert,
   Badge,
   Button,
   Card,
   Checkbox,
   Group,
+  Loader,
   Modal,
   NumberInput,
   Paper,
@@ -42,8 +44,15 @@ export function EventsPage() {
   const [maxGapDays, setMaxGapDays] = useState<number>(3);
   const [groupByFolder, setGroupByFolder] = useState<boolean>(true);
   const [editing, setEditing] = useState<EventSummary | null>(null);
+  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renameValue, setRenameValue] = useState<string>("");
+  const [reaskingIds, setReaskingIds] = useState<Set<number>>(() => new Set());
+  const [regeocodingIds, setRegeocodingIds] = useState<Set<number>>(() => new Set());
+  const [actionError, setActionError] = useState<string | null>(null);
   const [inspectingId, setInspectingId] = useState<number | null>(null);
+  const [inspectPage, setInspectPage] = useState<number>(0);
   const [selectedForSplit, setSelectedForSplit] = useState<number[]>([]);
+  const INSPECT_PAGE_SIZE = 120;
   const [form, setForm] = useState<LocationInfo>({
     name: "",
     country: "",
@@ -73,17 +82,63 @@ export function EventsPage() {
     onSuccess: () => nav("/jobs"),
   });
 
-  const reask = useMutation({
-    mutationFn: (id: number) => api.reaskEvent(id, 3),
+  const handleReask = (id: number) => {
+    setActionError(null);
+    setReaskingIds((prev) => new Set(prev).add(id));
+    void api
+      .reaskEvent(id, 3)
+      .then(() => {
+        qc.invalidateQueries({ queryKey: ["events"] });
+        qc.invalidateQueries({ queryKey: ["event-detail"] });
+        qc.invalidateQueries({ queryKey: ["llm-estimate"] });
+      })
+      .catch((err: unknown) => {
+        setActionError(err instanceof Error ? err.message : "Failed to re-ask AI");
+      })
+      .finally(() => {
+        setReaskingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      });
+  };
+
+  const handleRegeocode = (id: number) => {
+    setActionError(null);
+    setRegeocodingIds((prev) => new Set(prev).add(id));
+    void api
+      .regeocodeEvent(id)
+      .then(() => {
+        qc.invalidateQueries({ queryKey: ["events"] });
+        qc.invalidateQueries({ queryKey: ["event-detail"] });
+        qc.invalidateQueries({ queryKey: ["llm-estimate"] });
+        qc.invalidateQueries({ queryKey: ["stats"] });
+      })
+      .catch((err: unknown) => {
+        setActionError(err instanceof Error ? err.message : "Failed to read location from GPS");
+      })
+      .finally(() => {
+        setRegeocodingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+      });
+  };
+
+  const rename = useMutation({
+    mutationFn: (args: { id: number; name: string }) => api.renameEvent(args.id, args.name),
     onSuccess: () => {
+      setRenamingId(null);
       qc.invalidateQueries({ queryKey: ["events"] });
-      qc.invalidateQueries({ queryKey: ["llm-estimate"] });
+      qc.invalidateQueries({ queryKey: ["event-detail"] });
     },
   });
 
   const detail = useQuery({
-    queryKey: ["event-detail", inspectingId],
-    queryFn: () => api.getEvent(inspectingId!),
+    queryKey: ["event-detail", inspectingId, inspectPage],
+    queryFn: () => api.getEvent(inspectingId!, inspectPage * INSPECT_PAGE_SIZE, INSPECT_PAGE_SIZE),
     enabled: inspectingId !== null,
   });
 
@@ -208,6 +263,12 @@ export function EventsPage() {
         ]}
       />
 
+      {actionError && (
+        <Alert color="red" withCloseButton onClose={() => setActionError(null)}>
+          {actionError}
+        </Alert>
+      )}
+
       {events.data?.items.length === 0 && !events.isLoading && (
         <Text c="dimmed">
           No event groups yet. Run “Group events &amp; geocode” after scanning your folders.
@@ -217,19 +278,69 @@ export function EventsPage() {
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
         {events.data?.items.map((ev) => {
           const isChecked = selectedIds.includes(ev.id);
+          const isRenaming = renamingId === ev.id;
+          const displayName = ev.name ? ev.name : `Event #${ev.id}`;
           return (
             <Card key={ev.id} withBorder padding="sm">
-              <Group justify="space-between" mb="xs">
-                <Checkbox
-                  size="xs"
-                  label={ev.name ? ev.name : `Event #${ev.id}`}
-                  checked={isChecked}
-                  onChange={(e) =>
-                    setSelectedIds((prev) =>
-                      e.currentTarget.checked ? [...prev, ev.id] : prev.filter((x) => x !== ev.id),
-                    )
-                  }
-                />
+              <Group justify="space-between" mb="xs" wrap="nowrap">
+                {isRenaming ? (
+                  <Group gap={4} style={{ flex: 1 }} wrap="nowrap">
+                    <TextInput
+                      size="xs"
+                      style={{ flex: 1 }}
+                      value={renameValue}
+                      autoFocus
+                      onChange={(e) => setRenameValue(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && renameValue.trim()) {
+                          rename.mutate({ id: ev.id, name: renameValue.trim() });
+                        } else if (e.key === "Escape") {
+                          setRenamingId(null);
+                        }
+                      }}
+                    />
+                    <Button
+                      size="compact-xs"
+                      loading={rename.isPending}
+                      disabled={!renameValue.trim()}
+                      onClick={() => rename.mutate({ id: ev.id, name: renameValue.trim() })}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      onClick={() => setRenamingId(null)}
+                    >
+                      Cancel
+                    </Button>
+                  </Group>
+                ) : (
+                  <Group gap={6} wrap="nowrap">
+                    <Checkbox
+                      size="xs"
+                      label={displayName}
+                      checked={isChecked}
+                      onChange={(e) =>
+                        setSelectedIds((prev) =>
+                          e.currentTarget.checked
+                            ? [...prev, ev.id]
+                            : prev.filter((x) => x !== ev.id),
+                        )
+                      }
+                    />
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      onClick={() => {
+                        setRenamingId(ev.id);
+                        setRenameValue(ev.name ?? "");
+                      }}
+                    >
+                      Rename
+                    </Button>
+                  </Group>
+                )}
                 <Badge color={STATUS_COLOR[ev.status] ?? "gray"}>{ev.status}</Badge>
               </Group>
               <Group gap={4} mb="xs">
@@ -251,6 +362,9 @@ export function EventsPage() {
               </Text>
               <Text size="sm" c="dimmed" mt={4}>
                 {formatPlace(ev.location)}
+              </Text>
+              <Text size="xs" c="dimmed" ff="monospace" mt={2}>
+                Folder: {displayName}
               </Text>
               <Group mt="xs" gap="xs">
                 <Button
@@ -274,6 +388,7 @@ export function EventsPage() {
                   variant="subtle"
                   onClick={() => {
                     setSelectedForSplit([]);
+                    setInspectPage(0);
                     setInspectingId(ev.id);
                   }}
                 >
@@ -282,8 +397,23 @@ export function EventsPage() {
                 <Button
                   size="xs"
                   variant="subtle"
-                  loading={reask.isPending}
-                  onClick={() => reask.mutate(ev.id)}
+                  loading={regeocodingIds.has(ev.id)}
+                  disabled={ev.has_gps === false || regeocodingIds.has(ev.id)}
+                  title={
+                    ev.has_gps === false
+                      ? "No photos in this group have GPS coordinates"
+                      : "Re-read location from GPS coordinates"
+                  }
+                  onClick={() => handleRegeocode(ev.id)}
+                >
+                  Location from GPS
+                </Button>
+                <Button
+                  size="xs"
+                  variant="subtle"
+                  loading={reaskingIds.has(ev.id)}
+                  disabled={reaskingIds.has(ev.id)}
+                  onClick={() => handleReask(ev.id)}
                 >
                   Ask AI again
                 </Button>
@@ -334,24 +464,72 @@ export function EventsPage() {
       <Modal
         opened={inspectingId !== null}
         onClose={() => setInspectingId(null)}
-        title={`Event #${inspectingId ?? ""}`}
+        title={
+          detail.data?.name
+            ? `${detail.data.name} (Event #${inspectingId ?? ""})`
+            : `Event #${inspectingId ?? ""}`
+        }
         size="lg"
       >
         <Stack>
-          <Text size="sm" c="dimmed">
-            Select photos to split into a separate event group.
-          </Text>
+          <Group justify="space-between">
+            <Text size="sm" c="dimmed">
+              Select photos to split into a separate event group.
+              {detail.data?.total_members !== undefined &&
+                ` Showing ${detail.data.members.length} of ${detail.data.total_members} item(s).`}
+            </Text>
+            {(detail.data?.total_members ?? 0) > INSPECT_PAGE_SIZE && (
+              <Group gap="xs">
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={inspectPage === 0}
+                  onClick={() => setInspectPage((p) => Math.max(0, p - 1))}
+                >
+                  Prev
+                </Button>
+                <Text size="xs">
+                  Page {inspectPage + 1} /{" "}
+                  {Math.ceil((detail.data?.total_members ?? 0) / INSPECT_PAGE_SIZE)}
+                </Text>
+                <Button
+                  size="xs"
+                  variant="default"
+                  disabled={
+                    (inspectPage + 1) * INSPECT_PAGE_SIZE >= (detail.data?.total_members ?? 0)
+                  }
+                  onClick={() => setInspectPage((p) => p + 1)}
+                >
+                  Next
+                </Button>
+              </Group>
+            )}
+          </Group>
+          {detail.isLoading && (
+            <Group justify="center" py="md">
+              <Loader size="sm" />
+              <Text size="sm" c="dimmed">
+                Loading event items...
+              </Text>
+            </Group>
+          )}
+          {detail.isError && (
+            <Text size="sm" c="red">
+              Failed to load event items: {(detail.error as Error).message}
+            </Text>
+          )}
           <SimpleGrid cols={4}>
             {detail.data?.members.map((m) => (
               <Stack key={m.id} gap={4}>
                 <img
                   src={`/api/thumbs/${m.id}`}
                   alt={`asset ${m.id}`}
+                  loading="lazy"
                   style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 4 }}
                 />
                 <Checkbox
                   size="xs"
-                  label={m.taken_at?.slice(11, 19) ?? `#${m.id}`}
+                  label={m.taken_at?.slice(0, 19).replace("T", " ") ?? `#${m.id}`}
                   checked={selectedForSplit.includes(m.id)}
                   onChange={(e) =>
                     setSelectedForSplit((prev) =>

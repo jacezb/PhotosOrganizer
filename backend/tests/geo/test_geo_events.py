@@ -10,7 +10,7 @@ import httpx
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import GroupingSettings, Settings
-from photos_organizer.db.models import Asset, EventGroup, File, SourceFolder
+from photos_organizer.db.models import Asset, EventGroup, File, LlmResult, SourceFolder
 from photos_organizer.events.folder_key import meaningful_folder_key
 from photos_organizer.events.grouping import build_event_groups, haversine_km
 from photos_organizer.events.propagation import geocode_gps_assets, propagate_group_locations
@@ -213,3 +213,159 @@ async def test_events_api_edit_split_merge_and_map(
             assert m_res.status_code == 200
             ev3 = (await c.get("/api/events")).json()["items"]
             assert len(ev3) == len(ev2) - 1
+
+
+def test_regroup_clears_llm_result_fk(sf: sessionmaker[Session]) -> None:
+    """Re-running build_event_groups must not fail on LlmResult.event_group_id FK."""
+    with sf() as s:
+        a = Asset(taken_at=datetime(2024, 5, 1, 10, 0, 0))
+        s.add(a)
+        s.commit()
+
+    assert build_event_groups(sf) == 1
+    with sf() as s:
+        gid = s.query(EventGroup).one().id
+        s.add(
+            LlmResult(
+                event_group_id=gid,
+                provider="mock",
+                model="mock",
+                json='{"country": "Poland"}',
+                confidence=0.9,
+                image_sha256="abc123",
+            )
+        )
+        s.commit()
+
+    # Re-running must succeed and preserve the cached LlmResult row
+    assert build_event_groups(sf) == 1
+    with sf() as s:
+        row = s.query(LlmResult).one()
+        assert row.event_group_id is None
+        assert row.image_sha256 == "abc123"
+
+
+def test_different_named_folders_not_merged_by_mtime_backup(sf: sessionmaker[Session]) -> None:
+    """Shared backup mtime (e.g. 2016-07-09) must never chain distinct named trip folders."""
+    with sf() as s:
+        src = SourceFolder(path=r"P:\Photos")
+        s.add(src)
+        s.flush()
+        a1 = Asset(taken_at=datetime(2014, 10, 15, 10, 0), date_source="exif")
+        a2 = Asset(taken_at=datetime(2016, 7, 9, 15, 0), date_source="mtime")
+        b1 = Asset(taken_at=datetime(2011, 4, 10, 10, 0), date_source="exif")
+        b2 = Asset(taken_at=datetime(2016, 7, 9, 15, 1), date_source="mtime")
+        s.add_all([a1, a2, b1, b2])
+        s.flush()
+        s.add_all(
+            [
+                File(
+                    path=r"P:\Photos\Pieniny - Gorce\IMG_001.jpg",
+                    size=100,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a1.id,
+                ),
+                File(
+                    path=r"P:\Photos\Pieniny - Gorce\IMG_002.jpg",
+                    size=100,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a2.id,
+                ),
+                File(
+                    path=r"P:\Photos\Korea - kwiecien\IMG_001.jpg",
+                    size=100,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=b1.id,
+                ),
+                File(
+                    path=r"P:\Photos\Korea - kwiecien\IMG_002.jpg",
+                    size=100,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=b2.id,
+                ),
+            ]
+        )
+        s.commit()
+
+    assert build_event_groups(sf, GroupingSettings(max_gap_days=3.0)) == 2
+    with sf() as s:
+        groups = s.query(EventGroup).order_by(EventGroup.start.asc()).all()
+        assert {g.name for g in groups} == {"Korea - kwiecien", "Pieniny - Gorce"}
+        # Reliable EXIF dates determine group start/end, not the 2016-07-09 mtime
+        for g in groups:
+            assert g.end is not None and g.end.year < 2016
+
+
+def test_location_group_naming_helpers() -> None:
+    from photos_organizer.events.naming import is_auto_fallback_name, location_group_name
+
+    assert (
+        location_group_name({"city": "Rome", "landmark": "Colosseum"})
+        == "Rome - Colosseum"
+    )
+    assert location_group_name({"city": "Krakow", "place": "Krakow"}) == "Krakow"
+    assert (
+        location_group_name(None, start=datetime(2024, 7, 15, 10, 0), group_id=5)
+        == "2024-07-15"
+    )
+    assert location_group_name(None, start=None, group_id=5) == "Event #5"
+
+    assert is_auto_fallback_name(None, start=datetime(2024, 7, 15), group_id=5)
+    assert is_auto_fallback_name("2024-07-15", start=datetime(2024, 7, 15), group_id=5)
+    assert is_auto_fallback_name("Event #5", start=None, group_id=5)
+    assert not is_auto_fallback_name("BergamoComo2018", start=datetime(2018, 7, 29), group_id=1)
+
+
+async def test_rename_and_regeocode_event_endpoints(
+    library: dict[str, Path], tmp_path: Path
+) -> None:
+    root = library["A"].parent.parent
+    app = create_app(Settings(data_dir=tmp_path / "data"))
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        await c.post("/api/sources", json={"path": str(root)})
+        for kind in ("scan", "events"):
+            r = await c.post("/api/jobs", json={"kind": kind})
+            jid = r.json()["id"]
+            for _ in range(120):
+                jobs = (await c.get("/api/jobs")).json()["jobs"]
+                job = next(j for j in jobs if j["id"] == jid)
+                if job["status"] not in ("running", "queued"):
+                    break
+                await asyncio.sleep(0.15)
+            assert job["status"] == "done", job
+
+        ev = (await c.get("/api/events")).json()["items"]
+        gps_group = next(e for e in ev if e["has_gps"])
+        no_gps_group = next((e for e in ev if not e["has_gps"]), None)
+
+        # Rename preserves location and status
+        rn = await c.patch(
+            f"/api/events/{gps_group['id']}/name", json={"name": "My Edited Event"}
+        )
+        assert rn.status_code == 200 and rn.json()["name"] == "My Edited Event"
+        detail = (await c.get(f"/api/events/{gps_group['id']}")).json()
+        assert detail["name"] == "My Edited Event"
+        assert detail["status"] == gps_group["status"]
+
+        # Re-geocode from GPS overwrites manual location back to GPS
+        await c.patch(
+            f"/api/events/{gps_group['id']}/location",
+            json={"country": "Wrong", "region": None, "city": "WrongCity", "place": None},
+        )
+        geo = await c.post(f"/api/events/{gps_group['id']}/geocode")
+        assert geo.status_code == 200
+        assert geo.json()["status"] == "gps"
+        assert geo.json()["location"]["city"] != "WrongCity"
+
+        if no_gps_group is not None:
+            bad = await c.post(f"/api/events/{no_gps_group['id']}/geocode")
+            assert bad.status_code == 422
