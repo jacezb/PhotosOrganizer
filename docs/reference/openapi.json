@@ -239,6 +239,24 @@
         "title": "MergeManyBody",
         "type": "object"
       },
+      "MkdirIn": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "title": "Parent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "name"
+        ],
+        "title": "MkdirIn",
+        "type": "object"
+      },
       "PathLabelPatch": {
         "properties": {
           "label": {
@@ -335,6 +353,48 @@
           "name"
         ],
         "title": "RenameBody",
+        "type": "object"
+      },
+      "ResetOptions": {
+        "properties": {
+          "clear_cache": {
+            "default": false,
+            "title": "Clear Cache",
+            "type": "boolean"
+          },
+          "clear_hashes": {
+            "default": false,
+            "title": "Clear Hashes",
+            "type": "boolean"
+          },
+          "delete_target_files": {
+            "default": false,
+            "title": "Delete Target Files",
+            "type": "boolean"
+          },
+          "include_rules": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Rules"
+          },
+          "include_sources": {
+            "default": true,
+            "title": "Include Sources",
+            "type": "boolean"
+          },
+          "reset_settings": {
+            "default": false,
+            "title": "Reset Settings",
+            "type": "boolean"
+          }
+        },
+        "title": "ResetOptions",
         "type": "object"
       },
       "ResolveBody": {
@@ -1486,6 +1546,104 @@
         ]
       }
     },
+    "/api/fs/browse": {
+      "get": {
+        "operationId": "browse_fs_api_fs_browse_get",
+        "parameters": [
+          {
+            "description": "Directory path to list; omit for roots/drives.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Directory path to list; omit for roots/drives.",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Browse Fs Api Fs Browse Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Browse Fs",
+        "tags": [
+          "fs"
+        ]
+      }
+    },
+    "/api/fs/mkdir": {
+      "post": {
+        "operationId": "create_folder_api_fs_mkdir_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MkdirIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Create Folder Api Fs Mkdir Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Folder",
+        "tags": [
+          "fs"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health_api_health_get",
@@ -1588,6 +1746,50 @@
           }
         },
         "summary": "Stream",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}/restart": {
+      "post": {
+        "operationId": "restart_job_api_jobs__job_id__restart_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restart Job Api Jobs  Job Id  Restart Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restart Job",
         "tags": [
           "jobs"
         ]
@@ -1921,6 +2123,79 @@
         "summary": "Originals Csv",
         "tags": [
           "library"
+        ]
+      }
+    },
+    "/api/reset/{step}": {
+      "post": {
+        "operationId": "reset_pipeline_step_api_reset__step__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "title": "Step",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResetOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "title": "Response Reset Pipeline Step Api Reset  Step  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Pipeline Step",
+        "tags": [
+          "reset"
         ]
       }
     },
@@ -2454,6 +2729,22 @@
             "schema": {
               "title": "Asset Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
             }
           }
         ],

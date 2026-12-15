@@ -23,6 +23,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - M8: Dashboard page with pipeline stepper, `scripts/build.ps1` packaging, `export_openapi.py`, complete User Guide.
 
 ### Added
+- Filesystem folder browser (`GET /api/fs/browse`, `POST /api/fs/mkdir`, and `FolderBrowserModal.tsx`) with drive/shortcut roots, parent navigation, new-folder creation for target directories (blocking writes inside source folders), and **Browse…** buttons on Sources, Settings, and Organize.
+- Step-level reset (`POST /api/reset/{step}` for `scan`, `dedup`, `events`, `llm`, `index`, `path_labels`, `organize`) and full progress reset (`POST /api/reset/all`) with FK-safe cleanup, optional checkboxes (hashes, rules, caches, sources, settings, and manifest-scoped target file deletion), active-job `409` guard, and confirmation modals (`ResetConfirmModal`) across all workflow pages, Dashboard, and Settings.
+- Restart failed, interrupted, or cancelled jobs (`JobRunner.restart`, `POST /api/jobs/{job_id}/restart`, and **Restart** button with color-coded status badges on `JobsPage`).
 - Multi-keep & skip-all support in duplicate review: users can select 0, 1, or multiple versions (**Skip all** / **Keep all**) in a duplicate group, persisted in `dup_group.kept_asset_ids_json` and honoured by the copy planner and reports.
 - Optional LLM source-path extraction (`use_source_path_context`): batches unique relative source folders into text-only LLM requests, caches in `path_label_cache`, supports manual overrides, and inserts `{source_context}` before `{format}`.
 - Previous-group history in duplicate review (`GET /api/duplicates/{id}`, **Previous (P)** / `Backspace`, **Back to previous group**) so users can return to recently resolved groups.
@@ -32,7 +35,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/).
 - Date extraction from relative folder paths (`date_source="path"`) and expanded filename patterns (`DD-MM-YYYY`, `DDMMYYYY`, `DD-MM-YY`) before falling back to file `mtime`.
 - Explicit folder template editing on Organize & Settings: removed hidden `{source_context}` auto-injection (toggling source-path extraction visibly adds/removes `{source_context}` in the template), added `{place}` token, interactive keyword & syntax reference (`TemplateHelp`), and **Reset to default** buttons for folder and filename templates.
 
+### Fixed
+- Duplicates review navigation: scoped the resolved-group `history` stack strictly to the `Pending` queue so `Previous (P)` / `Next (S)` in `Auto-resolved`, `Manual`, and `All` views always navigate within the current filtered list instead of jumping to previously resolved manual groups (and in `Pending`, `Previous` steps back through skipped `index` items before entering `history`).
+- Duplicates review & thumbnail caching: keyed cached thumbnails by `(path, size, mtime)` hash instead of `asset_id` across `/api/thumbs/{id}` and `dedup/grouping.py`, added versioned `thumb_url` (`?v=<hash>`) + `Cache-Control: no-cache` on unversioned thumbnail URLs to prevent stale/mismatched photos after resets, made `make_thumbnail` thread-safe on Windows with per-thread temp files, avoided `\\?\` prefix for short paths in `cv2.VideoCapture`/`rawpy.imread` with `raw.postprocess` fallback, and added a per-group image key + fallback placeholder in `DuplicatesPage.tsx`.
+
 ### Changed
+- Floating **Merge selected / Clear** action bar (`Affix`) on `EventsPage` so multi-event merge controls stay accessible at any scroll position.
+- Events, Map, and Vision AI representative selection now exclude non-kept assets from resolved duplicate groups (`dedup.rules.excluded_duplicate_asset_ids`), both during `build_event_groups` and dynamically in `GET /api/events`, `GET /api/events/{id}`, and `GET /api/map`.
 - Event-based folder organization: default folder template is now `{event_name|city|region|natural_area|"Other"}` (one folder per Event group with all file formats together, no trailing `{format}` subfolder by default).
 - Event groups without a meaningful source folder are auto-named by location (e.g. `Rome - Colosseum`), falling back to date or `Event #<id>`, with inline renaming (`PATCH /api/events/{id}/name`), GPS re-geocoding (`POST /api/events/{id}/geocode`), concurrent non-interrupting per-card **Ask AI again** & **Location from GPS** execution (`asyncio.to_thread` + SQLite `busy_timeout`), and persistent/separated Organize folder tree preview (`FolderTreePreview`).
 - Configurable 4-criterion duplicate detection (`exact_binary`, `different_format`, `different_resolution`,

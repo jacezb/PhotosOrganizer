@@ -1,6 +1,42 @@
+export interface FsEntry {
+  name: string;
+  path: string;
+}
+
+export interface FsRoot {
+  label: string;
+  path: string;
+}
+
+export interface FsBrowseResponse {
+  current: string | null;
+  parent: string | null;
+  roots: FsRoot[];
+  entries: FsEntry[];
+}
+
 export interface Source {
   id: number;
   path: string;
+}
+
+export type ResetStep =
+  | "scan"
+  | "dedup"
+  | "events"
+  | "llm"
+  | "index"
+  | "path_labels"
+  | "organize"
+  | "all";
+
+export interface ResetOptions {
+  clear_hashes?: boolean;
+  clear_cache?: boolean;
+  include_rules?: boolean;
+  include_sources?: boolean;
+  reset_settings?: boolean;
+  delete_target_files?: boolean;
 }
 
 export interface Job {
@@ -47,6 +83,7 @@ export interface Asset {
   camera: string | null;
   dup_group_id: number | null;
   event_group_id: number | null;
+  thumb_url?: string;
   files: { path: string; size: number; kind: string }[];
 }
 
@@ -180,11 +217,29 @@ export const api = {
   addSource: (path: string) =>
     request<Source>("/api/sources", { method: "POST", body: JSON.stringify({ path }) }),
   removeSource: (id: number) => request<void>(`/api/sources/${id}`, { method: "DELETE" }),
+  browseFs: (path?: string) => {
+    const qs = path ? `?path=${encodeURIComponent(path)}` : "";
+    return request<FsBrowseResponse>(`/api/fs/browse${qs}`);
+  },
+  mkdirFs: (parent: string, name: string) =>
+    request<{ path: string }>("/api/fs/mkdir", {
+      method: "POST",
+      body: JSON.stringify({ parent, name }),
+    }),
   listJobs: () => request<{ kinds: string[]; jobs: Job[] }>("/api/jobs"),
   startJob: (kind: string) =>
     request<{ id: number }>("/api/jobs", { method: "POST", body: JSON.stringify({ kind }) }),
   jobAction: (id: number, action: "pause" | "resume" | "cancel") =>
     request<{ status: string }>(`/api/jobs/${id}/${action}`, { method: "POST" }),
+  restartJob: (id: number) =>
+    request<{ id: number; kind: string; restarted_from: number }>(`/api/jobs/${id}/restart`, {
+      method: "POST",
+    }),
+  resetStep: (step: ResetStep, options?: ResetOptions) =>
+    request<Record<string, unknown>>(`/api/reset/${step}`, {
+      method: "POST",
+      body: JSON.stringify(options ?? {}),
+    }),
   stats: () => request<Stats>("/api/stats"),
   assets: (offset: number, limit = 60) =>
     request<{ total: number; items: Asset[] }>(`/api/assets?offset=${offset}&limit=${limit}`),

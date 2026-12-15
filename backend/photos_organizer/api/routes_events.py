@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from photos_organizer.api.routes_library import asset_dict
 from photos_organizer.config import Settings
 from photos_organizer.db.models import Asset, EventGroup, File, LlmResult
+from photos_organizer.dedup.rules import excluded_duplicate_asset_ids
 from photos_organizer.events.naming import deduplicate_group_name, location_group_name
 from photos_organizer.events.propagation import regeocode_event_from_gps
 from photos_organizer.geo.nominatim import NominatimClient
@@ -59,24 +60,32 @@ def list_events(
 ) -> dict[str, object]:
     limit = max(1, min(limit, 200))
     with _sf(request)() as s:
+        excluded_ids = excluded_duplicate_asset_ids(s)
         q = s.query(EventGroup)
         if status:
             q = q.filter(EventGroup.status == status)
-        total = q.count()
-        groups = (
-            q.order_by(EventGroup.start.asc(), EventGroup.id.asc())
-            .offset(offset)
-            .limit(limit)
-            .all()
-        )
+        all_groups = q.order_by(EventGroup.start.asc(), EventGroup.id.asc()).all()
+        if excluded_ids:
+            active_group_ids = {
+                egid
+                for aid, egid in s.query(Asset.id, Asset.event_group_id)
+                .filter(Asset.event_group_id.isnot(None))
+                .all()
+                if aid not in excluded_ids
+            }
+            all_groups = [g for g in all_groups if g.id in active_group_ids]
+        total = len(all_groups)
+        groups = all_groups[offset : offset + limit]
         items: list[dict[str, object]] = []
         for g in groups:
-            members = (
-                s.query(Asset)
+            members = [
+                m
+                for m in s.query(Asset)
                 .filter(Asset.event_group_id == g.id)
                 .order_by(Asset.taken_at.asc(), Asset.id.asc())
                 .all()
-            )
+                if m.id not in excluded_ids
+            ]
             loc = json.loads(g.location_json) if g.location_json else None
             if loc is None and members:
                 first = next((m for m in members if m.country or m.city or m.place), members[0])
@@ -111,12 +120,20 @@ def get_event(
     limit = max(1, min(limit, 500))
     offset = max(0, offset)
     with _sf(request)() as s:
+        excluded_ids = excluded_duplicate_asset_ids(s)
         g = s.get(EventGroup, group_id)
         if g is None:
             raise HTTPException(404, "Event group not found")
-        q = s.query(Asset).filter(Asset.event_group_id == g.id)
-        total_members = q.count()
-        members = q.order_by(Asset.taken_at.asc(), Asset.id.asc()).offset(offset).limit(limit).all()
+        all_members = [
+            m
+            for m in s.query(Asset)
+            .filter(Asset.event_group_id == g.id)
+            .order_by(Asset.taken_at.asc(), Asset.id.asc())
+            .all()
+            if m.id not in excluded_ids
+        ]
+        total_members = len(all_members)
+        members = all_members[offset : offset + limit]
         member_ids = [m.id for m in members]
         files_by_asset: dict[int, list[File]] = defaultdict(list)
         if member_ids:
@@ -321,12 +338,15 @@ def merge_events(group_id: int, body: MergeBody, request: Request) -> dict[str, 
 @router.get("/map")
 def map_points(request: Request) -> list[dict[str, object]]:
     with _sf(request)() as s:
-        rows = (
-            s.query(Asset)
+        excluded_ids = excluded_duplicate_asset_ids(s)
+        rows = [
+            a
+            for a in s.query(Asset)
             .filter(Asset.lat.isnot(None), Asset.lon.isnot(None))
             .order_by(Asset.taken_at.asc())
             .all()
-        )
+            if a.id not in excluded_ids
+        ]
         return [
             {
                 "id": a.id,

@@ -14,8 +14,10 @@ import {
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type OrganizePreview } from "../api/client";
+import { api, type OrganizePreview, type ResetStep } from "../api/client";
+import { FolderBrowserModal } from "../components/FolderBrowserModal";
 import { FolderTreePreview } from "../components/FolderTreePreview";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 import {
   FALLBACK_DEFAULT_FILENAME_TEMPLATE,
   FALLBACK_DEFAULT_FOLDER_TEMPLATE,
@@ -78,6 +80,8 @@ export function OrganizePage() {
   );
   const [useSourcePath, setUseSourcePath] = useState(false);
   const [showLabels, setShowLabels] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
 
   const previewQuery = useQuery<OrganizePreview | null>({
     queryKey: ["organize-preview"],
@@ -157,12 +161,18 @@ export function OrganizePage() {
         Originals are never modified.
       </Text>
 
-      <TextInput
-        label="Target output folder"
-        placeholder="D:\OrganizedPhotos"
-        value={targetDir}
-        onChange={(e) => setTargetDir(e.currentTarget.value)}
-      />
+      <Group align="flex-end">
+        <TextInput
+          label="Target output folder"
+          placeholder="D:\OrganizedPhotos"
+          value={targetDir}
+          onChange={(e) => setTargetDir(e.currentTarget.value)}
+          style={{ flex: 1 }}
+        />
+        <Button variant="default" onClick={() => setBrowseOpen(true)}>
+          Browse…
+        </Button>
+      </Group>
       <Stack gap={4}>
         <Group align="end" wrap="nowrap">
           <TextInput
@@ -232,6 +242,9 @@ export function OrganizePage() {
           <Button variant="subtle" onClick={() => setShowLabels((v) => !v)}>
             {showLabels ? "Hide extracted labels" : "Review / edit extracted labels"}
           </Button>
+          <Button variant="light" color="red" size="xs" onClick={() => setResetStep("path_labels")}>
+            Reset path labels
+          </Button>
         </Group>
       )}
 
@@ -290,11 +303,23 @@ export function OrganizePage() {
             Copy {previewData.file_count} files to target
           </Button>
         )}
+        <Button variant="light" color="red" onClick={() => setResetStep("organize")}>
+          Reset organize
+        </Button>
       </Group>
 
       {previewError && <Alert color="red">{previewError}</Alert>}
 
       {previewData && <FolderTreePreview preview={previewData} />}
+      <ResetConfirmModal step={resetStep} onClose={() => setResetStep(null)} />
+      <FolderBrowserModal
+        opened={browseOpen}
+        onClose={() => setBrowseOpen(false)}
+        onSelect={(selected) => setTargetDir(selected)}
+        initialPath={targetDir}
+        title="Select target output folder"
+        allowCreate
+      />
     </Stack>
   );
 }

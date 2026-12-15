@@ -45,7 +45,7 @@ export function LibraryPage() {
         {items.map((a) => (
           <Stack key={a.id} gap={2}>
             <img
-              src={`/api/thumbs/${a.id}`}
+              src={a.thumb_url ?? `/api/thumbs/${a.id}`}
               alt={a.files[0]?.path ?? `asset ${a.id}`}
               loading="lazy"
               style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 6 }}

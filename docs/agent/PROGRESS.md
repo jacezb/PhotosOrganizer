@@ -78,6 +78,23 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-14 – Fix mismatched & missing thumbnails in Duplicates review
+- Keyed on-disk thumbnails by SHA-1 of `(path, size, mtime)` (`thumb_cache_key` / `thumb_cache_path` in `scanning/images.py`), used across `routes_library.py` and `dedup/grouping.py`, so reused `asset_id`s after resets never serve stale thumbnails or pollute visual dedup signatures.
+- Fixed concurrent thumbnail write race on Windows with per-thread temp filenames in `make_thumbnail`, avoided `\\?\` prefix for short paths in `cv2.VideoCapture`/`rawpy.imread`, and added `raw.postprocess(half_size=True)` fallback for RAW files without embedded JPEG previews.
+- Added versioned `thumb_url` (`?v=<hash>`) in `asset_dict` and `Cache-Control` headers in `/api/thumbs/{asset_id}`, updated `DuplicatesPage.tsx` (plus `LibraryPage.tsx` and `EventsPage.tsx`), and added `backend/tests/test_thumbs.py`.
+
+### 2026-12-14 – Filesystem folder browser for path selection
+- Added `api/routes_fs.py` (`GET /api/fs/browse` with Windows drives/Home/Pictures/Desktop roots & directory listing, and `POST /api/fs/mkdir` rejecting reserved names and source folders) and registered in `main.py`.
+- Added `FolderBrowserModal.tsx` and wired **Browse…** buttons into `SourcesPage.tsx`, `SettingsPage.tsx` (with `allowCreate`), and `OrganizePage.tsx` (with `allowCreate`).
+- Added `backend/tests/test_fs.py` and extended `SourcesPage.test.tsx`; regenerated `docs/reference/openapi.json` and updated `CHANGELOG.md`.
+
+### 2026-12-14 – Step & full progress reset + failed job restart
+- Added `JobRunner.has_active_jobs()` and `JobRunner.restart(job_id)` (`jobs/runner.py`) and `POST /api/jobs/{job_id}/restart` (`api/routes_jobs.py`) to restart `failed`, `interrupted`, or `cancelled` jobs (409 when active or non-restartable, 404 when missing).
+- Added `jobs/reset.py` and `api/routes_reset.py` (`POST /api/reset/{step}` for `scan`, `dedup`, `events`, `llm`, `index`, `path_labels`, `organize`, and `all`) with FK-safe DB/virtual-table cleanup, optional flags, active-job 409 guard, and manifest-scoped target file deletion that never touches source originals.
+- Added `ResetConfirmModal.tsx`, `JobsPage.tsx` **Restart** button & color-coded status badges, and wired step/full reset controls into `SourcesPage`, `DuplicatesPage`, `EventsPage`, `SearchPage`, `OrganizePage`, `DashboardPage`, and `SettingsPage`.
+- Updated `docs/reference/openapi.json`, `docs/user-guide/index.md`, and `CHANGELOG.md`.
+- Results: `pytest` 97 passed, `ruff` clean, `mypy` clean, `vitest` 7 passed, `vite build` ok, `./scripts/check.ps1` passed.
+
 ### 2026-12-13 – Event-folder organization, inline rename, GPS re-geocode, and persistent Organize preview
 - Changed `DEFAULT_TEMPLATE` to `{event_name|city|region|natural_area|"Other"}` (one folder per Event group, all formats together; ADR 0004 superseded).
 - Added `events/naming.py` (location-based default group naming with date/ID fallback and deduplication), wired into `grouping.py`, `propagation.py`, `analyzer.py`, and `split_event`.

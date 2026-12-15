@@ -11,10 +11,12 @@ from photos_organizer import __version__
 from photos_organizer.api import (
     routes_duplicates,
     routes_events,
+    routes_fs,
     routes_jobs,
     routes_library,
     routes_llm,
     routes_organize,
+    routes_reset,
     routes_search,
     routes_sources,
 )
@@ -56,6 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "version": __version__}
 
     app.include_router(routes_jobs.router)
+    app.include_router(routes_fs.router)
     app.include_router(routes_sources.router)
     app.include_router(routes_library.router)
     app.include_router(routes_duplicates.router)
@@ -63,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(routes_llm.router)
     app.include_router(routes_search.router)
     app.include_router(routes_organize.router)
+    app.include_router(routes_reset.router)
 
     dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if dist.is_dir():  # serve the built UI when present (T8.2 packages it properly)

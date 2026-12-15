@@ -18,7 +18,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, DUP_KIND_OPTIONS, type DupGroup, type DupKind } from "../api/client";
+import { api, DUP_KIND_OPTIONS, type DupGroup, type DupKind, type ResetStep } from "../api/client";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 
 const KIND_LABEL: Record<string, string> = Object.fromEntries(
   DUP_KIND_OPTIONS.map((o) => [o.value, o.label]),
@@ -50,10 +51,14 @@ export function DuplicatesPage() {
     "different_format",
     "different_resolution",
   ]);
+  const PAGE_SIZE = 100;
+  const [pageOffset, setPageOffset] = useState(0);
   const [index, setIndex] = useState(0);
   const [history, setHistory] = useState<number[]>([]);
   const [historyPos, setHistoryPos] = useState<number | null>(null);
-  const pinnedGroupId = historyPos !== null ? (history[historyPos] ?? null) : null;
+  const canUseHistory = statusFilter === "pending";
+  const pinnedGroupId =
+    canUseHistory && historyPos !== null ? (history[historyPos] ?? null) : null;
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [ruleName, setRuleName] = useState("Prefer best quality");
@@ -68,6 +73,8 @@ export function DuplicatesPage() {
     "has_gps",
   ]);
   const [autoApply, setAutoApply] = useState(true);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
+  const [failedThumbs, setFailedThumbs] = useState<Set<string>>(() => new Set());
 
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.getSettings });
   useEffect(() => {
@@ -77,12 +84,13 @@ export function DuplicatesPage() {
   }, [settings.data]);
 
   const dups = useQuery({
-    queryKey: ["duplicates", statusFilter, kindFilter],
+    queryKey: ["duplicates", statusFilter, kindFilter, pageOffset],
     queryFn: () =>
       api.listDuplicates({
         status: statusFilter === "all" ? undefined : statusFilter,
         kind: kindFilter ?? undefined,
-        limit: 100,
+        offset: pageOffset,
+        limit: PAGE_SIZE,
       }),
   });
   const rules = useQuery({ queryKey: ["rules"], queryFn: api.listRules });
@@ -93,12 +101,26 @@ export function DuplicatesPage() {
   });
 
   const items: DupGroup[] = dups.data?.items ?? [];
-  const current = (pinnedGroupId !== null ? pinnedQuery.data : undefined) ?? items[index] ?? items[0];
+  const total = dups.data?.total ?? items.length;
+  const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0;
+  const globalIndex = pageOffset + safeIndex;
+  const current =
+    (pinnedGroupId !== null ? pinnedQuery.data : undefined) ?? items[safeIndex];
 
   useEffect(() => {
+    setPageOffset(0);
     setIndex(0);
     setHistoryPos(null);
   }, [statusFilter, kindFilter]);
+
+  useEffect(() => {
+    if (items.length === 0 && pageOffset > 0 && !dups.isFetching) {
+      setPageOffset(Math.max(0, pageOffset - PAGE_SIZE));
+      setIndex(0);
+    } else if (items.length > 0 && index >= items.length) {
+      setIndex(items.length - 1);
+    }
+  }, [items.length, index, pageOffset, dups.isFetching]);
 
   useEffect(() => {
     if (current) {
@@ -137,12 +159,21 @@ export function DuplicatesPage() {
       remember?: { name: string; applies_to: string[]; criteria: string[]; auto_apply: boolean };
     }) => api.resolveDuplicate(args.groupId, args.keptIds, args.remember),
     onSuccess: (_data, vars) => {
-      if (historyPos !== null) {
+      if (canUseHistory && historyPos !== null) {
         setHistoryPos(historyPos < history.length - 1 ? historyPos + 1 : null);
-      } else {
+      } else if (canUseHistory) {
         setHistory((prev) => (prev.includes(vars.groupId) ? prev : [...prev, vars.groupId]));
-        if (statusFilter !== "pending" && items.length > 1) {
-          setIndex((i) => (i + 1) % items.length);
+      } else if (statusFilter !== "auto" && total > 1) {
+        // In "manual" or "all" the group stays in the list, so advance to the next one.
+        // In "auto" resolving moves the group to "manual", so the next item slides into safeIndex.
+        if (safeIndex + 1 < items.length) {
+          setIndex(safeIndex + 1);
+        } else if (pageOffset + items.length < total) {
+          setPageOffset(pageOffset + PAGE_SIZE);
+          setIndex(0);
+        } else {
+          setPageOffset(0);
+          setIndex(0);
         }
       }
       qc.invalidateQueries({ queryKey: ["duplicates"] });
@@ -170,24 +201,45 @@ export function DuplicatesPage() {
   });
 
   const goPrevious = useCallback(() => {
-    if (historyPos === null) {
-      if (history.length > 0) {
-        setHistoryPos(history.length - 1);
-      } else if (items.length > 1) {
-        setIndex((i) => (i - 1 + items.length) % items.length);
-      }
-    } else if (historyPos > 0) {
-      setHistoryPos(historyPos - 1);
+    if (canUseHistory && historyPos !== null) {
+      if (historyPos > 0) setHistoryPos(historyPos - 1);
+      return;
     }
-  }, [historyPos, history.length, items.length]);
+    if (safeIndex > 0) {
+      setIndex(safeIndex - 1);
+      return;
+    }
+    if (pageOffset > 0) {
+      setPageOffset(Math.max(0, pageOffset - PAGE_SIZE));
+      setIndex(PAGE_SIZE - 1);
+      return;
+    }
+    if (canUseHistory && history.length > 0) {
+      setHistoryPos(history.length - 1);
+      return;
+    }
+    if (total > 1) {
+      const lastPage = Math.floor((total - 1) / PAGE_SIZE) * PAGE_SIZE;
+      setPageOffset(lastPage);
+      setIndex((total - 1) - lastPage);
+    }
+  }, [canUseHistory, historyPos, safeIndex, pageOffset, history.length, total]);
 
   const goNext = useCallback(() => {
-    if (historyPos !== null) {
+    if (canUseHistory && historyPos !== null) {
       setHistoryPos(historyPos < history.length - 1 ? historyPos + 1 : null);
-    } else if (items.length > 1) {
-      setIndex((i) => (i + 1) % items.length);
+      return;
     }
-  }, [historyPos, history.length, items.length]);
+    if (safeIndex + 1 < items.length) {
+      setIndex(safeIndex + 1);
+    } else if (pageOffset + items.length < total) {
+      setPageOffset(pageOffset + PAGE_SIZE);
+      setIndex(0);
+    } else if (total > 1) {
+      setPageOffset(0);
+      setIndex(0);
+    }
+  }, [canUseHistory, historyPos, history.length, safeIndex, items.length, pageOffset, total]);
 
   const confirmCurrent = useCallback(() => {
     if (!current) return;
@@ -242,6 +294,9 @@ export function DuplicatesPage() {
           <Button component="a" href="/api/reports/duplicates.html" variant="default" size="xs">
             HTML
           </Button>
+          <Button variant="light" color="red" size="xs" onClick={() => setResetStep("dedup")}>
+            Reset duplicates
+          </Button>
         </Group>
       </Group>
 
@@ -290,7 +345,7 @@ export function DuplicatesPage() {
           <Text c="dimmed">
             No duplicate groups in this view. Run “Find duplicates” after scanning your folders.
           </Text>
-          {history.length > 0 && (
+          {canUseHistory && history.length > 0 && (
             <Button size="xs" variant="default" onClick={goPrevious}>
               ← Back to previous group
             </Button>
@@ -313,23 +368,13 @@ export function DuplicatesPage() {
                 {pinnedGroupId !== null
                   ? `Group #${current.id}`
                   : statusFilter === "pending"
-                    ? `${dups.data?.total ?? items.length} pending${
-                        history.length > 0 ? ` · ${history.length} reviewed` : ""
-                      } (Group #${current.id})`
-                    : `Group ${index + 1} of ${dups.data?.total ?? items.length} (#${current.id})`}
+                    ? `${total} pending${
+                        total > 1 ? ` (${globalIndex + 1}/${total})` : ""
+                      }${history.length > 0 ? ` · ${history.length} reviewed` : ""} (Group #${current.id})`
+                    : `Group ${globalIndex + 1} of ${total} (#${current.id})`}
               </Text>
             </Group>
             <Group>
-              <Button
-                size="xs"
-                variant="default"
-                disabled={
-                  historyPos !== null ? historyPos <= 0 : history.length === 0 && items.length <= 1
-                }
-                onClick={goPrevious}
-              >
-                ← Previous (P)
-              </Button>
               {pinnedGroupId !== null && (
                 <Button size="xs" variant="light" onClick={() => setHistoryPos(null)}>
                   Back to queue
@@ -338,7 +383,21 @@ export function DuplicatesPage() {
               <Button
                 size="xs"
                 variant="default"
-                disabled={historyPos === null && items.length <= 1}
+                disabled={
+                  canUseHistory
+                    ? historyPos !== null
+                      ? historyPos <= 0
+                      : history.length === 0 && total <= 1
+                    : total <= 1
+                }
+                onClick={goPrevious}
+              >
+                ← Previous (P)
+              </Button>
+              <Button
+                size="xs"
+                variant="default"
+                disabled={pinnedGroupId === null && total <= 1}
                 onClick={goNext}
               >
                 Next (S) →
@@ -364,11 +423,32 @@ export function DuplicatesPage() {
                   onClick={() => toggleSelected(m.id)}
                 >
                   <Card.Section>
-                    <img
-                      src={`/api/thumbs/${m.id}`}
-                      alt={m.files[0]?.path ?? `asset ${m.id}`}
-                      style={{ width: "100%", height: 220, objectFit: "contain", background: "#111" }}
-                    />
+                    {failedThumbs.has(`${current.id}-${m.id}`) ? (
+                      <Group
+                        justify="center"
+                        align="center"
+                        style={{ width: "100%", height: 220, background: "#111" }}
+                      >
+                        <Text size="xs" c="dimmed">
+                          Preview unavailable
+                        </Text>
+                      </Group>
+                    ) : (
+                      <img
+                        key={`${current.id}-${m.id}`}
+                        src={m.thumb_url ?? `/api/thumbs/${m.id}`}
+                        alt={m.files[0]?.path ?? `asset ${m.id}`}
+                        onError={() =>
+                          setFailedThumbs((prev) => new Set(prev).add(`${current.id}-${m.id}`))
+                        }
+                        style={{
+                          width: "100%",
+                          height: 220,
+                          objectFit: "contain",
+                          background: "#111",
+                        }}
+                      />
+                    )}
                   </Card.Section>
                   <Stack gap={4} mt="sm">
                     <Group justify="space-between">
@@ -508,6 +588,16 @@ export function DuplicatesPage() {
           </Button>
         </Stack>
       </Modal>
+      <ResetConfirmModal
+        step={resetStep}
+        onClose={() => setResetStep(null)}
+        onSuccess={() => {
+          setPageOffset(0);
+          setIndex(0);
+          setHistory([]);
+          setHistoryPos(null);
+        }}
+      />
     </Stack>
   );
 }

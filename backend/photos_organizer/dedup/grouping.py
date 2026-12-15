@@ -20,7 +20,7 @@ from photos_organizer.dedup.bktree import BKTree, hamming
 from photos_organizer.dedup.compare import ImageSignature, compare_signatures, compute_signature
 from photos_organizer.dedup.hashing import bytes_to_int
 from photos_organizer.dedup.video_hash import mean_keyframe_distance
-from photos_organizer.scanning.images import load_image, make_thumbnail
+from photos_organizer.scanning.images import load_image, make_thumbnail, thumb_cache_path
 
 
 class _UnionFind:
@@ -62,26 +62,19 @@ def _load_signature(
     if asset.id in cache:
         return cache[asset.id]
     sig: ImageSignature | None = None
+    files = s.query(File).filter(File.asset_id == asset.id, File.kind != "sidecar").all()
+    files.sort(key=lambda f: {"photo": 0, "raw": 1, "video": 2}.get(f.kind, 3))
     if thumbs_dir is not None:
-        thumb = thumbs_dir / f"{asset.id}.jpg"
-        if not thumb.is_file():
-            files = s.query(File).filter(File.asset_id == asset.id, File.kind != "sidecar").all()
-            files.sort(key=lambda f: {"photo": 0, "raw": 1, "video": 2}.get(f.kind, 3))
-            for f in files:
-                try:
-                    make_thumbnail(f.path, f.kind, thumb)
-                    break
-                except Exception:  # noqa: BLE001
-                    continue
-        if thumb.is_file():
+        for f in files:
+            thumb = thumb_cache_path(thumbs_dir, f.path, f.size, f.mtime)
             try:
+                make_thumbnail(f.path, f.kind, thumb)
                 with Image.open(thumb) as im:
                     sig = compute_signature(im)
+                break
             except Exception:  # noqa: BLE001
-                sig = None
+                continue
     if sig is None:
-        files = s.query(File).filter(File.asset_id == asset.id, File.kind != "sidecar").all()
-        files.sort(key=lambda f: {"photo": 0, "raw": 1, "video": 2}.get(f.kind, 3))
         for f in files:
             try:
                 sig = compute_signature(load_image(f.path, f.kind))

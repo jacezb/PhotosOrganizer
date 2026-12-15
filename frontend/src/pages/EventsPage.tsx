@@ -1,4 +1,5 @@
 import {
+  Affix,
   Alert,
   Badge,
   Button,
@@ -19,7 +20,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type EventSummary, type LocationInfo } from "../api/client";
+import { api, type EventSummary, type LocationInfo, type ResetStep } from "../api/client";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 
 const STATUS_COLOR: Record<string, string> = {
   gps: "green",
@@ -49,6 +51,7 @@ export function EventsPage() {
   const [reaskingIds, setReaskingIds] = useState<Set<number>>(() => new Set());
   const [regeocodingIds, setRegeocodingIds] = useState<Set<number>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
   const [inspectingId, setInspectingId] = useState<number | null>(null);
   const [inspectPage, setInspectPage] = useState<number>(0);
   const [selectedForSplit, setSelectedForSplit] = useState<number[]>([]);
@@ -192,7 +195,7 @@ export function EventsPage() {
   });
 
   return (
-    <Stack>
+    <Stack pb={selectedIds.length > 0 ? 72 : undefined}>
       <Group justify="space-between">
         <Title order={2}>Events &amp; Locations</Title>
         <Group>
@@ -210,6 +213,12 @@ export function EventsPage() {
               {estimate.data.provider})
             </Button>
           )}
+          <Button variant="light" color="red" size="xs" onClick={() => setResetStep("events")}>
+            Reset events
+          </Button>
+          <Button variant="light" color="red" size="xs" onClick={() => setResetStep("llm")}>
+            Reset AI results
+          </Button>
         </Group>
       </Group>
 
@@ -232,21 +241,6 @@ export function EventsPage() {
               mb={6}
             />
           </Group>
-          {selectedIds.length > 0 && (
-            <Group>
-              <Button
-                size="xs"
-                disabled={selectedIds.length < 2}
-                loading={mergeSelected.isPending}
-                onClick={() => mergeSelected.mutate()}
-              >
-                Merge selected ({selectedIds.length})
-              </Button>
-              <Button size="xs" variant="subtle" onClick={() => setSelectedIds([])}>
-                Clear
-              </Button>
-            </Group>
-          )}
         </Group>
       </Paper>
 
@@ -522,7 +516,7 @@ export function EventsPage() {
             {detail.data?.members.map((m) => (
               <Stack key={m.id} gap={4}>
                 <img
-                  src={`/api/thumbs/${m.id}`}
+                  src={m.thumb_url ?? `/api/thumbs/${m.id}`}
                   alt={`asset ${m.id}`}
                   loading="lazy"
                   style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 4 }}
@@ -549,6 +543,33 @@ export function EventsPage() {
           </Button>
         </Stack>
       </Modal>
+      {selectedIds.length > 0 && (
+        <Affix position={{ bottom: 24, right: 24 }} zIndex={150}>
+          <Paper shadow="md" withBorder radius="md" p="sm">
+            <Group gap="sm">
+              <Text size="sm" fw={500}>
+                {selectedIds.length} selected
+              </Text>
+              <Button
+                size="xs"
+                disabled={selectedIds.length < 2}
+                loading={mergeSelected.isPending}
+                onClick={() => mergeSelected.mutate()}
+              >
+                Merge selected ({selectedIds.length})
+              </Button>
+              <Button size="xs" variant="subtle" onClick={() => setSelectedIds([])}>
+                Clear
+              </Button>
+            </Group>
+          </Paper>
+        </Affix>
+      )}
+      <ResetConfirmModal
+        step={resetStep}
+        onClose={() => setResetStep(null)}
+        onSuccess={() => setSelectedIds([])}
+      />
     </Stack>
   );
 }

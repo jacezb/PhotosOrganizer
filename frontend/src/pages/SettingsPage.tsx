@@ -15,7 +15,9 @@ import {
 } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, DUP_KIND_OPTIONS, type DupKind } from "../api/client";
+import { api, DUP_KIND_OPTIONS, type DupKind, type ResetStep } from "../api/client";
+import { FolderBrowserModal } from "../components/FolderBrowserModal";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 import {
   FALLBACK_DEFAULT_FILENAME_TEMPLATE,
   FALLBACK_DEFAULT_FOLDER_TEMPLATE,
@@ -46,6 +48,8 @@ export function SettingsPage() {
   const [geminiKey, setGeminiKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [savedMsg, setSavedMsg] = useState("");
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
 
   useEffect(() => {
     if (!settings.data) return;
@@ -108,12 +112,18 @@ export function SettingsPage() {
           {savedMsg}
         </Alert>
       )}
-      <TextInput
-        label="Target output folder"
-        placeholder="D:\OrganizedPhotos"
-        value={targetDir}
-        onChange={(e) => setTargetDir(e.currentTarget.value)}
-      />
+      <Group align="flex-end">
+        <TextInput
+          label="Target output folder"
+          placeholder="D:\OrganizedPhotos"
+          value={targetDir}
+          onChange={(e) => setTargetDir(e.currentTarget.value)}
+          style={{ flex: 1 }}
+        />
+        <Button variant="default" onClick={() => setBrowseOpen(true)}>
+          Browse…
+        </Button>
+      </Group>
       <Stack gap={4}>
         <Group align="end" wrap="nowrap">
           <TextInput
@@ -280,6 +290,29 @@ export function SettingsPage() {
       <Button onClick={() => save.mutate()} loading={save.isPending}>
         Save settings
       </Button>
+      <Divider label="Danger zone" labelPosition="left" color="red" />
+      <Group justify="space-between" align="center">
+        <Text size="sm" c="dimmed">
+          Clear all scanned data, duplicates, events, AI results, search index, and job history to
+          start from scratch. Originals are never modified.
+        </Text>
+        <Button variant="light" color="red" onClick={() => setResetStep("all")}>
+          Reset all progress
+        </Button>
+      </Group>
+      <ResetConfirmModal
+        step={resetStep}
+        onClose={() => setResetStep(null)}
+        onSuccess={() => setSavedMsg("All progress has been reset.")}
+      />
+      <FolderBrowserModal
+        opened={browseOpen}
+        onClose={() => setBrowseOpen(false)}
+        onSelect={(selected) => setTargetDir(selected)}
+        initialPath={targetDir}
+        title="Select target output folder"
+        allowCreate
+      />
     </Stack>
   );
 }

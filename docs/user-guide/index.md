@@ -26,3 +26,10 @@ PhotosOrganizer is a local web application that scans your photo and video folde
 5. **Organize & Copy:** Open **Organize**, verify the target output folder and template (default `{event_name|city|region|natural_area|"Other"}` — one folder per Event group with all file types together), optionally enable **Rename copied files with chronological + place convention** (`YYYYMMDD_HHMMSS_Country_Place_OrigStem.ext`) and/or **Use LLM to extract meaningful parts of source paths**, click **Preview folder tree**, and then **Copy files to target**.
    - A `manifest.csv` mapping every original path to its verified copy is written in the target folder.
    - After verifying the organized output, you can optionally run `move_originals_to_backup.ps1 -DryRun` to preview moving originals into a single backup directory.
+
+## 3. Resetting progress & restarting failed jobs
+
+- **Restart a failed job:** Open **Jobs**. Any job with status `failed`, `interrupted`, or `cancelled` shows a **Restart** button (`POST /api/jobs/{job_id}/restart`) that launches a new run of the same stage while preserving the failed job record for troubleshooting. Because all stages are idempotent, already-processed items are skipped automatically.
+- **Reset an individual step:** Every step page (**Sources**, **Duplicates**, **Events** for both Events and AI results, **Search**, and **Organize** for both Path Labels and Organize) provides a **Reset** button with a confirmation dialog and step-specific options (for example, keeping or clearing cached hashes/rules, or opting in to delete copied files listed in `manifest.csv`).
+- **Reset all progress (start from scratch):** Click **Reset all progress** on the **Dashboard** or in **Settings → Danger zone** to clear all scanned data, duplicates, events, AI results, search index, caches, thumbnails, reports, and job history. Original files in source folders are never modified, moved, or deleted.
+

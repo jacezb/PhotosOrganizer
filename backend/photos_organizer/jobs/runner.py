@@ -17,6 +17,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from photos_organizer.db.models import Job
 
 TERMINAL = {"done", "failed", "cancelled", "interrupted"}
+RESTARTABLE = {"failed", "interrupted", "cancelled"}
+ACTIVE = {"queued", "running", "paused"}
 
 
 class JobCancelled(Exception):
@@ -72,6 +74,28 @@ class JobRunner:
             for job in s.query(Job).filter(Job.status.in_(["queued", "running", "paused"])):
                 job.status = "interrupted"
             s.commit()
+
+    def has_active_jobs(self, kind: str | None = None) -> bool:
+        with self._sf() as s:
+            q = s.query(Job).filter(Job.status.in_(ACTIVE))
+            if kind is not None:
+                q = q.filter(Job.kind == kind)
+            return q.first() is not None
+
+    def restart(self, job_id: int) -> tuple[int, str]:
+        with self._sf() as s:
+            job = s.get(Job, job_id)
+            if job is None:
+                raise KeyError(job_id)
+            kind = job.kind
+            status = job.status
+        if status not in RESTARTABLE:
+            raise ValueError(f"Job {job_id} has status '{status}' and cannot be restarted")
+        if kind not in self._stages:
+            raise KeyError(kind)
+        if self.has_active_jobs(kind=kind):
+            raise RuntimeError(f"A '{kind}' job is already running or paused")
+        return self.submit(kind), kind
 
     def submit(self, kind: str) -> int:
         if kind not in self._stages:

@@ -74,6 +74,23 @@ def get_kept_ids(g: DupGroup) -> set[int]:
     return set()
 
 
+def excluded_duplicate_asset_ids(s: Session) -> set[int]:
+    """Return asset IDs in resolved duplicate groups that were NOT selected to keep."""
+    resolved_kept: dict[int, set[int]] = {}
+    for g in s.query(DupGroup).all():
+        if is_resolved(g):
+            resolved_kept[g.id] = get_kept_ids(g)
+    if not resolved_kept:
+        return set()
+    excluded: set[int] = set()
+    for aid, dgid in (
+        s.query(Asset.id, Asset.dup_group_id).filter(Asset.dup_group_id.isnot(None)).all()
+    ):
+        if dgid in resolved_kept and aid not in resolved_kept[dgid]:
+            excluded.add(aid)
+    return excluded
+
+
 def _expand_applies_to(raw: list[str]) -> set[str]:
     out: set[str] = set()
     for item in raw:

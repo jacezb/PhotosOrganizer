@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import Settings
 from photos_organizer.db.models import Asset, Description, EventGroup, File, LlmResult
+from photos_organizer.dedup.rules import excluded_duplicate_asset_ids
 from photos_organizer.events.naming import (
     deduplicate_group_name,
     is_auto_fallback_name,
@@ -97,9 +98,11 @@ def _prepare_group_images(
         grp = s.get(EventGroup, group_id)
         if grp is None:
             raise KeyError(group_id)
+        excluded_ids = excluded_duplicate_asset_ids(s)
         members = [
             (a, s.query(File).filter(File.asset_id == a.id).all())
             for a in s.query(Asset).filter(Asset.event_group_id == group_id).all()
+            if a.id not in excluded_ids
         ]
         prev_grp = (
             s.query(EventGroup)

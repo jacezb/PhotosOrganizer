@@ -17,6 +17,7 @@ from photos_organizer.db.models import (
     PathLabelCache,
     SourceFolder,
 )
+from photos_organizer.dedup.rules import excluded_duplicate_asset_ids
 from photos_organizer.events.folder_key import meaningful_folder_bucket
 from photos_organizer.events.naming import deduplicate_group_name, location_group_name
 from photos_organizer.llm.path_labels import normalize_rel_dir
@@ -88,7 +89,12 @@ def build_event_groups(
         s.query(EventGroup).delete()
         s.flush()
 
-        assets = s.query(Asset).order_by(Asset.taken_at.asc(), Asset.id.asc()).all()
+        excluded_ids = excluded_duplicate_asset_ids(s)
+        assets = [
+            a
+            for a in s.query(Asset).order_by(Asset.taken_at.asc(), Asset.id.asc()).all()
+            if a.id not in excluded_ids
+        ]
         if not assets:
             s.commit()
             return 0
@@ -106,6 +112,8 @@ def build_event_groups(
 
         for f in s.query(File).filter(File.asset_id.isnot(None), File.kind != "sidecar"):
             assert f.asset_id is not None
+            if f.asset_id not in by_id:
+                continue
             rd = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
             if f.asset_id not in asset_rel_dir:
                 asset_rel_dir[f.asset_id] = rd

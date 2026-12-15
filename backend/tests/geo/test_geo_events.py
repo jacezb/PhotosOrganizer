@@ -369,3 +369,60 @@ async def test_rename_and_regeocode_event_endpoints(
         if no_gps_group is not None:
             bad = await c.post(f"/api/events/{no_gps_group['id']}/geocode")
             assert bad.status_code == 422
+
+
+def test_excluded_duplicates_hidden_from_events_and_map(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from photos_organizer.db.models import DupGroup
+
+    app = create_app(Settings(data_dir=tmp_path))
+    sf = app.state.session_factory
+    client = TestClient(app)
+
+    with sf() as s:
+        dg = DupGroup(kind="exact_binary", status="manual")
+        s.add(dg)
+        s.flush()
+
+        kept = Asset(taken_at=datetime(2025, 5, 1, 10, 0), lat=50.0, lon=19.9, dup_group_id=dg.id)
+        dropped = Asset(taken_at=datetime(2025, 5, 1, 10, 0), lat=50.0, lon=19.9, dup_group_id=dg.id)
+        # Second group where ALL copies are skipped (kept_asset_ids=[])
+        dg_skip = DupGroup(kind="exact_binary", status="manual", kept_asset_ids_json="[]")
+        s.add(dg_skip)
+        s.flush()
+        skipped = Asset(
+            taken_at=datetime(2025, 6, 1, 10, 0), lat=51.0, lon=20.0, dup_group_id=dg_skip.id
+        )
+        s.add_all([kept, dropped, skipped])
+        s.flush()
+        dg.kept_asset_id = kept.id
+        dg.kept_asset_ids_json = f"[{kept.id}]"
+        kept_id, dropped_id, skipped_id = kept.id, dropped.id, skipped.id
+        s.commit()
+
+    # 1. build_event_groups only groups kept assets (skipped-only event not created)
+    assert build_event_groups(sf) == 1
+    with sf() as s:
+        assert s.get(Asset, kept_id).event_group_id is not None  # type: ignore[union-attr]
+        assert s.get(Asset, dropped_id).event_group_id is None  # type: ignore[union-attr]
+        assert s.get(Asset, skipped_id).event_group_id is None  # type: ignore[union-attr]
+
+    # 2. Even if an excluded duplicate was previously attached to an event group,
+    #    /api/events, /api/events/{id}, and /api/map hide it immediately.
+    with sf() as s:
+        eg_id = s.get(Asset, kept_id).event_group_id  # type: ignore[union-attr]
+        s.get(Asset, dropped_id).event_group_id = eg_id  # type: ignore[union-attr]
+        s.commit()
+
+    ev_list = client.get("/api/events").json()
+    assert ev_list["total"] == 1
+    assert ev_list["items"][0]["count"] == 1
+    assert ev_list["items"][0]["cover_asset_ids"] == [kept_id]
+
+    detail = client.get(f"/api/events/{eg_id}").json()
+    assert detail["total_members"] == 1
+    assert [m["id"] for m in detail["members"]] == [kept_id]
+
+    pts = client.get("/api/map").json()
+    assert [p["id"] for p in pts] == [kept_id]

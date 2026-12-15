@@ -14,7 +14,8 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, type SearchHit } from "../api/client";
+import { api, type ResetStep, type SearchHit } from "../api/client";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 
 export function SearchPage() {
   const nav = useNavigate();
@@ -23,6 +24,7 @@ export function SearchPage() {
   const [country, setCountry] = useState("");
   const [mediaKind, setMediaKind] = useState<string | null>(null);
   const [active, setActive] = useState<SearchHit | null>(null);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
 
   const results = useQuery({
     queryKey: ["search", submitted, country, mediaKind],
@@ -44,9 +46,14 @@ export function SearchPage() {
     <Stack>
       <Group justify="space-between">
         <Title order={2}>Search</Title>
-        <Button variant="default" onClick={() => indexJob.mutate()} loading={indexJob.isPending}>
-          Build / refresh search index
-        </Button>
+        <Group>
+          <Button variant="default" onClick={() => indexJob.mutate()} loading={indexJob.isPending}>
+            Build / refresh search index
+          </Button>
+          <Button variant="light" color="red" onClick={() => setResetStep("index")}>
+            Reset search index
+          </Button>
+        </Group>
       </Group>
 
       <form
@@ -145,6 +152,11 @@ export function SearchPage() {
           </Stack>
         )}
       </Modal>
+      <ResetConfirmModal
+        step={resetStep}
+        onClose={() => setResetStep(null)}
+        onSuccess={() => setSubmitted("")}
+      />
     </Stack>
   );
 }
