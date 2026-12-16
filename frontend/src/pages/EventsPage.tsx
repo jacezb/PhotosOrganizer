@@ -9,19 +9,23 @@ import {
   Loader,
   Modal,
   NumberInput,
+  Pagination,
   Paper,
+  Radio,
   SegmentedControl,
   SimpleGrid,
+  Skeleton,
   Stack,
   Text,
   TextInput,
   Title,
 } from "@mantine/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type EventSummary, type LocationInfo, type ResetStep } from "../api/client";
 import { ResetConfirmModal } from "../components/ResetConfirmModal";
+import { useThumbBatch } from "../hooks/useThumbBatch";
 
 const STATUS_COLOR: Record<string, string> = {
   gps: "green",
@@ -51,11 +55,14 @@ export function EventsPage() {
   const [reaskingIds, setReaskingIds] = useState<Set<number>>(() => new Set());
   const [regeocodingIds, setRegeocodingIds] = useState<Set<number>>(() => new Set());
   const [actionError, setActionError] = useState<string | null>(null);
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
+  const [mergeTargetId, setMergeTargetId] = useState<string>("");
+  const [mergeName, setMergeName] = useState<string>("");
   const [resetStep, setResetStep] = useState<ResetStep | null>(null);
   const [inspectingId, setInspectingId] = useState<number | null>(null);
   const [inspectPage, setInspectPage] = useState<number>(0);
   const [selectedForSplit, setSelectedForSplit] = useState<number[]>([]);
-  const INSPECT_PAGE_SIZE = 120;
+  const INSPECT_PAGE_SIZE = 60;
   const [form, setForm] = useState<LocationInfo>({
     name: "",
     country: "",
@@ -143,7 +150,23 @@ export function EventsPage() {
     queryKey: ["event-detail", inspectingId, inspectPage],
     queryFn: () => api.getEvent(inspectingId!, inspectPage * INSPECT_PAGE_SIZE, INSPECT_PAGE_SIZE),
     enabled: inspectingId !== null,
+    placeholderData: keepPreviousData,
   });
+
+  const { thumbs: inspectThumbs, loadingIds: inspectLoadingThumbs } = useThumbBatch(
+    inspectingId !== null ? (detail.data?.members ?? []) : [],
+  );
+
+  useEffect(() => {
+    if (inspectingId === null || !detail.data) return;
+    const nextOffset = (inspectPage + 1) * INSPECT_PAGE_SIZE;
+    if (nextOffset < (detail.data.total_members ?? 0)) {
+      void qc.prefetchQuery({
+        queryKey: ["event-detail", inspectingId, inspectPage + 1],
+        queryFn: () => api.getEvent(inspectingId, nextOffset, INSPECT_PAGE_SIZE),
+      });
+    }
+  }, [inspectingId, inspectPage, detail.data, qc]);
 
   const runEvents = useMutation({
     mutationFn: async () => {
@@ -160,13 +183,29 @@ export function EventsPage() {
   });
 
   const mergeSelected = useMutation({
-    mutationFn: () => api.mergeManyEvents(selectedIds),
+    mutationFn: (opts: { target_group_id?: number; name?: string }) =>
+      api.mergeManyEvents(selectedIds, opts),
     onSuccess: () => {
+      setMergeModalOpen(false);
       setSelectedIds([]);
       qc.invalidateQueries({ queryKey: ["events"] });
       qc.invalidateQueries({ queryKey: ["stats"] });
     },
   });
+
+  const selectedEvents = (events.data?.items ?? []).filter((e) => selectedIds.includes(e.id));
+
+  const openMergeModal = () => {
+    const firstNamed = selectedEvents.find((e) => e.name) ?? selectedEvents[0];
+    if (firstNamed) {
+      setMergeTargetId(String(firstNamed.id));
+      setMergeName(firstNamed.name ?? `Event #${firstNamed.id}`);
+    } else {
+      setMergeTargetId(selectedIds[0] ? String(selectedIds[0]) : "");
+      setMergeName("");
+    }
+    setMergeModalOpen(true);
+  };
 
   const saveLocation = useMutation({
     mutationFn: () =>
@@ -360,6 +399,28 @@ export function EventsPage() {
               <Text size="xs" c="dimmed" ff="monospace" mt={2}>
                 Folder: {displayName}
               </Text>
+              {ev.source_folders && ev.source_folders.length > 0 && (
+                <Group gap={4} mt={4} wrap="wrap">
+                  <Text size="xs" c="dimmed">
+                    From:
+                  </Text>
+                  {ev.source_folders.slice(0, 4).map((sf) => (
+                    <Badge key={sf} size="xs" variant="light" color="gray" style={{ textTransform: "none" }}>
+                      {sf === "." ? "(root)" : sf}
+                    </Badge>
+                  ))}
+                  {ev.source_folders.length > 4 && (
+                    <Badge
+                      size="xs"
+                      variant="outline"
+                      color="gray"
+                      title={ev.source_folders.join("\n")}
+                    >
+                      +{ev.source_folders.length - 4} more
+                    </Badge>
+                  )}
+                </Group>
+              )}
               <Group mt="xs" gap="xs">
                 <Button
                   size="xs"
@@ -473,30 +534,12 @@ export function EventsPage() {
                 ` Showing ${detail.data.members.length} of ${detail.data.total_members} item(s).`}
             </Text>
             {(detail.data?.total_members ?? 0) > INSPECT_PAGE_SIZE && (
-              <Group gap="xs">
-                <Button
-                  size="xs"
-                  variant="default"
-                  disabled={inspectPage === 0}
-                  onClick={() => setInspectPage((p) => Math.max(0, p - 1))}
-                >
-                  Prev
-                </Button>
-                <Text size="xs">
-                  Page {inspectPage + 1} /{" "}
-                  {Math.ceil((detail.data?.total_members ?? 0) / INSPECT_PAGE_SIZE)}
-                </Text>
-                <Button
-                  size="xs"
-                  variant="default"
-                  disabled={
-                    (inspectPage + 1) * INSPECT_PAGE_SIZE >= (detail.data?.total_members ?? 0)
-                  }
-                  onClick={() => setInspectPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </Group>
+              <Pagination
+                size="xs"
+                total={Math.ceil((detail.data?.total_members ?? 0) / INSPECT_PAGE_SIZE)}
+                value={inspectPage + 1}
+                onChange={(p) => setInspectPage(p - 1)}
+              />
             )}
           </Group>
           {detail.isLoading && (
@@ -513,26 +556,49 @@ export function EventsPage() {
             </Text>
           )}
           <SimpleGrid cols={4}>
-            {detail.data?.members.map((m) => (
-              <Stack key={m.id} gap={4}>
-                <img
-                  src={m.thumb_url ?? `/api/thumbs/${m.id}`}
-                  alt={`asset ${m.id}`}
-                  loading="lazy"
-                  style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 4 }}
-                />
-                <Checkbox
-                  size="xs"
-                  label={m.taken_at?.slice(0, 19).replace("T", " ") ?? `#${m.id}`}
-                  checked={selectedForSplit.includes(m.id)}
-                  onChange={(e) =>
-                    setSelectedForSplit((prev) =>
-                      e.currentTarget.checked ? [...prev, m.id] : prev.filter((x) => x !== m.id),
-                    )
-                  }
-                />
-              </Stack>
-            ))}
+            {detail.data?.members.map((m) => {
+              const thumbSrc = inspectThumbs[m.id];
+              const isThumbLoading = inspectLoadingThumbs.has(m.id);
+              return (
+                <Stack key={m.id} gap={4}>
+                  {thumbSrc ? (
+                    <img
+                      src={thumbSrc}
+                      alt={`asset ${m.id}`}
+                      decoding="async"
+                      style={{ width: "100%", aspectRatio: "1", objectFit: "cover", borderRadius: 4 }}
+                    />
+                  ) : isThumbLoading ? (
+                    <Skeleton style={{ width: "100%", aspectRatio: "1", borderRadius: 4 }} />
+                  ) : (
+                    <Group
+                      justify="center"
+                      align="center"
+                      style={{
+                        width: "100%",
+                        aspectRatio: "1",
+                        background: "#111",
+                        borderRadius: 4,
+                      }}
+                    >
+                      <Text size="xs" c="dimmed">
+                        Preview unavailable
+                      </Text>
+                    </Group>
+                  )}
+                  <Checkbox
+                    size="xs"
+                    label={m.taken_at?.slice(0, 19).replace("T", " ") ?? `#${m.id}`}
+                    checked={selectedForSplit.includes(m.id)}
+                    onChange={(e) =>
+                      setSelectedForSplit((prev) =>
+                        e.currentTarget.checked ? [...prev, m.id] : prev.filter((x) => x !== m.id),
+                      )
+                    }
+                  />
+                </Stack>
+              );
+            })}
           </SimpleGrid>
           <Button
             disabled={selectedForSplit.length === 0}
@@ -554,7 +620,7 @@ export function EventsPage() {
                 size="xs"
                 disabled={selectedIds.length < 2}
                 loading={mergeSelected.isPending}
-                onClick={() => mergeSelected.mutate()}
+                onClick={openMergeModal}
               >
                 Merge selected ({selectedIds.length})
               </Button>
@@ -565,6 +631,60 @@ export function EventsPage() {
           </Paper>
         </Affix>
       )}
+      <Modal
+        opened={mergeModalOpen}
+        onClose={() => setMergeModalOpen(false)}
+        title={`Merge ${selectedIds.length} event groups`}
+      >
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Choose which group&apos;s name to keep for the merged group, or edit it below.
+          </Text>
+          <Radio.Group
+            label="Take name from group"
+            value={mergeTargetId}
+            onChange={(val) => {
+              setMergeTargetId(val);
+              const chosen = selectedEvents.find((e) => String(e.id) === val);
+              if (chosen) {
+                setMergeName(chosen.name ?? `Event #${chosen.id}`);
+              }
+            }}
+          >
+            <Stack gap="xs" mt="xs">
+              {selectedEvents.map((ev) => (
+                <Radio
+                  key={ev.id}
+                  value={String(ev.id)}
+                  label={`${ev.name ?? `Event #${ev.id}`} (${ev.count} item(s))`}
+                />
+              ))}
+            </Stack>
+          </Radio.Group>
+          <TextInput
+            label="Merged group name"
+            value={mergeName}
+            onChange={(e) => setMergeName(e.currentTarget.value)}
+          />
+          <Group justify="flex-end" mt="xs">
+            <Button variant="default" onClick={() => setMergeModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              loading={mergeSelected.isPending}
+              disabled={!mergeName.trim()}
+              onClick={() =>
+                mergeSelected.mutate({
+                  target_group_id: mergeTargetId ? Number(mergeTargetId) : undefined,
+                  name: mergeName.trim(),
+                })
+              }
+            >
+              Merge {selectedIds.length} groups
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       <ResetConfirmModal
         step={resetStep}
         onClose={() => setResetStep(null)}

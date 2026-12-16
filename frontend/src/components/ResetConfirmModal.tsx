@@ -2,6 +2,7 @@ import { Alert, Button, Checkbox, Group, Modal, Stack, Text } from "@mantine/cor
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, type ResetOptions, type ResetStep } from "../api/client";
+import { clearThumbBatchCache } from "../hooks/useThumbBatch";
 
 const STEP_COPY: Record<ResetStep, { title: string; description: string; confirmLabel: string }> = {
   scan: {
@@ -100,6 +101,7 @@ export function ResetConfirmModal({ step, onClose, onSuccess }: ResetConfirmModa
       return api.resetStep(step, options);
     },
     onSuccess: () => {
+      clearThumbBatchCache();
       qc.setQueryData(["organize-preview"], null);
       void qc.invalidateQueries();
       onSuccess?.();

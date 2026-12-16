@@ -12,11 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.api.routes_library import asset_dict
 from photos_organizer.config import Settings
-from photos_organizer.db.models import Asset, EventGroup, File, LlmResult
+from photos_organizer.db.models import Asset, EventGroup, File, LlmResult, SourceFolder
 from photos_organizer.dedup.rules import excluded_duplicate_asset_ids
 from photos_organizer.events.naming import deduplicate_group_name, location_group_name
 from photos_organizer.events.propagation import regeocode_event_from_gps
 from photos_organizer.geo.nominatim import NominatimClient
+from photos_organizer.llm.path_labels import normalize_rel_dir
 
 router = APIRouter(prefix="/api", tags=["events"])
 
@@ -49,6 +50,7 @@ class MergeBody(BaseModel):
 class MergeManyBody(BaseModel):
     group_ids: list[int]
     target_group_id: int | None = None
+    name: str | None = None
 
 
 @router.get("/events")
@@ -61,6 +63,7 @@ def list_events(
     limit = max(1, min(limit, 200))
     with _sf(request)() as s:
         excluded_ids = excluded_duplicate_asset_ids(s)
+        sources = {x.id: x.path for x in s.query(SourceFolder).all()}
         q = s.query(EventGroup)
         if status:
             q = q.filter(EventGroup.status == status)
@@ -96,6 +99,18 @@ def list_events(
                         "city": first.city,
                         "place": first.place,
                     }
+            member_ids = [m.id for m in members]
+            source_folders: list[str] = []
+            if member_ids:
+                folder_set: set[str] = set()
+                for f in (
+                    s.query(File)
+                    .filter(File.asset_id.in_(member_ids), File.kind != "sidecar")
+                    .all()
+                ):
+                    rel = normalize_rel_dir(f.path, sources.get(f.source_id, ""))
+                    folder_set.add(rel if rel else ".")
+                source_folders = sorted(folder_set)
             items.append(
                 {
                     "id": g.id,
@@ -108,6 +123,7 @@ def list_events(
                     "has_gps": any(m.lat is not None and m.lon is not None for m in members),
                     "cover_asset_ids": [m.id for m in members[:4]],
                     "loc_sources": sorted({m.loc_source or "none" for m in members}),
+                    "source_folders": source_folders,
                 }
             )
         return {"total": total, "items": items}
@@ -277,7 +293,9 @@ def merge_many_events(body: MergeManyBody, request: Request) -> dict[str, int]:
                 (g for g in valid_groups if g.location_json or g.name),
                 valid_groups[0],
             )
-        if not dst.name:
+        if body.name is not None and body.name.strip():
+            dst.name = body.name.strip()
+        elif not dst.name:
             dst.name = next((g.name for g in valid_groups if g.name), None)
         if not dst.location_json:
             donor = next((g for g in valid_groups if g.location_json), None)

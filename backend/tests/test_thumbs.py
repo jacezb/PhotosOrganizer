@@ -82,3 +82,53 @@ def test_make_thumbnail_concurrent_writes_are_safe(tmp_path: Path) -> None:
     with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(run, range(8)))
     assert all(p == dest and p.is_file() and p.stat().st_size > 0 for p in results)
+
+
+def test_thumbs_batch_endpoint_and_validation(tmp_path: Path) -> None:
+    import base64
+
+    src = tmp_path / "src"
+    src.mkdir()
+    p1 = src / "p1.jpg"
+    p2 = src / "p2.jpg"
+    Image.new("RGB", (1200, 900), (200, 40, 40)).save(p1, format="JPEG", quality=90)
+    Image.new("RGB", (1200, 900), (40, 40, 200)).save(p2, format="JPEG", quality=90)
+
+    app = create_app(Settings(data_dir=tmp_path / "data"))
+    sf = app.state.session_factory
+    client = TestClient(app)
+
+    with sf() as s:
+        folder = SourceFolder(path=str(src))
+        s.add(folder)
+        s.flush()
+        a1, a2 = Asset(media_kind="photo"), Asset(media_kind="photo")
+        s.add_all([a1, a2])
+        s.flush()
+        for a, p in [(a1, p1), (a2, p2)]:
+            st = p.stat()
+            s.add(
+                File(
+                    path=str(p),
+                    size=st.st_size,
+                    mtime=st.st_mtime,
+                    kind="photo",
+                    source_id=folder.id,
+                    asset_id=a.id,
+                )
+            )
+        id1, id2 = a1.id, a2.id
+        s.commit()
+
+    res = client.post("/api/thumbs/batch", json={"asset_ids": [id1, id2, 99999]})
+    assert res.status_code == 200
+    thumbs = res.json()["thumbs"]
+    assert set(thumbs.keys()) == {str(id1), str(id2)}
+    assert thumbs[str(id1)].startswith("data:image/jpeg;base64,")
+    raw = base64.b64decode(thumbs[str(id1)].split(",", 1)[1])
+    im = Image.open(BytesIO(raw))
+    assert max(im.size) <= 320
+
+    # Batch size > 60 rejected by validation
+    too_many = client.post("/api/thumbs/batch", json={"asset_ids": list(range(61))})
+    assert too_many.status_code == 422

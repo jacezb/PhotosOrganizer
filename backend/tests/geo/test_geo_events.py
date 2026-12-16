@@ -426,3 +426,62 @@ def test_excluded_duplicates_hidden_from_events_and_map(tmp_path: Path) -> None:
 
     pts = client.get("/api/map").json()
     assert [p["id"] for p in pts] == [kept_id]
+
+
+def test_events_source_folders_and_merge_name_selection(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    app = create_app(Settings(data_dir=tmp_path))
+    sf = app.state.session_factory
+    client = TestClient(app)
+
+    with sf() as s:
+        src = SourceFolder(path=r"P:\Photos")
+        s.add(src)
+        s.flush()
+        eg1 = EventGroup(name="Bergamo", start=datetime(2025, 5, 1), end=datetime(2025, 5, 1), status="gps")
+        eg2 = EventGroup(name="Como", start=datetime(2025, 5, 2), end=datetime(2025, 5, 2), status="gps")
+        s.add_all([eg1, eg2])
+        s.flush()
+        a1 = Asset(taken_at=datetime(2025, 5, 1), event_group_id=eg1.id)
+        a2 = Asset(taken_at=datetime(2025, 5, 2), event_group_id=eg2.id)
+        s.add_all([a1, a2])
+        s.flush()
+        s.add_all(
+            [
+                File(
+                    path=r"P:\Photos\2025\Bergamo\IMG_1.jpg",
+                    size=10,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a1.id,
+                ),
+                File(
+                    path=r"P:\Photos\2025\Como\IMG_2.jpg",
+                    size=10,
+                    mtime=0.0,
+                    kind="photo",
+                    source_id=src.id,
+                    asset_id=a2.id,
+                ),
+            ]
+        )
+        id1, id2 = eg1.id, eg2.id
+        s.commit()
+
+    ev_before = client.get("/api/events").json()["items"]
+    assert ev_before[0]["source_folders"] == ["2025/Bergamo"]
+    assert ev_before[1]["source_folders"] == ["2025/Como"]
+
+    merge_res = client.post(
+        "/api/events/merge",
+        json={"group_ids": [id1, id2], "target_group_id": id2, "name": "Como"},
+    )
+    assert merge_res.status_code == 200
+    assert merge_res.json()["merged_into"] == id2
+
+    ev_after = client.get("/api/events").json()["items"]
+    assert len(ev_after) == 1
+    assert ev_after[0]["name"] == "Como"
+    assert ev_after[0]["source_folders"] == ["2025/Bergamo", "2025/Como"]

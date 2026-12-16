@@ -187,6 +187,7 @@ export interface EventSummary {
   has_gps?: boolean;
   cover_asset_ids: number[];
   loc_sources: string[];
+  source_folders?: string[];
 }
 
 export interface EventDetail {
@@ -243,6 +244,12 @@ export const api = {
   stats: () => request<Stats>("/api/stats"),
   assets: (offset: number, limit = 60) =>
     request<{ total: number; items: Asset[] }>(`/api/assets?offset=${offset}&limit=${limit}`),
+  fetchThumbBatch: (asset_ids: number[], signal?: AbortSignal) =>
+    request<{ thumbs: Record<string, string> }>("/api/thumbs/batch", {
+      method: "POST",
+      body: JSON.stringify({ asset_ids }),
+      signal,
+    }),
   listDuplicates: (params?: { status?: string; kind?: string; offset?: number; limit?: number }) => {
     const q = new URLSearchParams();
     if (params?.status) q.set("status", params.status);
@@ -305,10 +312,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ target_group_id }),
     }),
-  mergeManyEvents: (group_ids: number[]) =>
+  mergeManyEvents: (
+    group_ids: number[],
+    opts?: { target_group_id?: number; name?: string },
+  ) =>
     request<{ merged_into: number; count: number }>("/api/events/merge", {
       method: "POST",
-      body: JSON.stringify({ group_ids }),
+      body: JSON.stringify({ group_ids, ...opts }),
     }),
   mapPoints: () => request<MapPoint[]>("/api/map"),
   llmEstimate: () =>

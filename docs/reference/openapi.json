@@ -221,6 +221,17 @@
             "title": "Group Ids",
             "type": "array"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "target_group_id": {
             "anyOf": [
               {
@@ -668,6 +679,20 @@
           "asset_ids"
         ],
         "title": "SplitBody",
+        "type": "object"
+      },
+      "ThumbBatchRequest": {
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "title": "Asset Ids",
+            "type": "array"
+          }
+        },
+        "title": "ThumbBatchRequest",
         "type": "object"
       },
       "ValidationError": {
@@ -2713,6 +2738,55 @@
           }
         },
         "summary": "Stats",
+        "tags": [
+          "library"
+        ]
+      }
+    },
+    "/api/thumbs/batch": {
+      "post": {
+        "description": "Generate/load up to 60 thumbnails in parallel and return base64 JPEG data URLs.\n\nDisconnect-aware: cancels pending thumbnail work immediately if the client aborts.",
+        "operationId": "thumbs_batch_api_thumbs_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThumbBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Thumbs Batch Api Thumbs Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Thumbs Batch",
         "tags": [
           "library"
         ]

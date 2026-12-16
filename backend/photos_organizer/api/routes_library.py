@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import os
+import threading
+from collections import defaultdict
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -16,6 +23,12 @@ from photos_organizer.reports.originals import write_inventory, write_move_scrip
 from photos_organizer.scanning.images import make_thumbnail, thumb_cache_key, thumb_cache_path
 
 router = APIRouter(prefix="/api", tags=["library"])
+
+_THUMB_POOL = ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 4))
+
+
+class ThumbBatchRequest(BaseModel):
+    asset_ids: list[int] = Field(default_factory=list, max_length=60)
 
 
 def _sf(request: Request) -> sessionmaker[Session]:
@@ -124,6 +137,104 @@ def thumb(asset_id: int, request: Request, v: str | None = None) -> FileResponse
         except Exception:  # noqa: BLE001 - try next member of the bundle
             continue
     raise HTTPException(404, "No thumbnail available")
+
+
+@router.post("/thumbs/batch")
+async def thumbs_batch(body: ThumbBatchRequest, request: Request) -> dict[str, dict[str, str]]:
+    """Generate/load up to 60 thumbnails in parallel and return base64 JPEG data URLs.
+
+    Disconnect-aware: cancels pending thumbnail work immediately if the client aborts.
+    """
+    ids = list(dict.fromkeys(body.asset_ids))[:60]
+    if not ids:
+        return {"thumbs": {}}
+
+    settings = _settings(request)
+    thumbs_dir = settings.data_dir / "thumbs"
+    thumb_size = settings.thumbnail_size
+
+    by_asset: dict[int, list[tuple[str, str, int, float]]] = defaultdict(list)
+    with _sf(request)() as s:
+        files = s.query(File).filter(File.asset_id.in_(ids), File.kind != "sidecar").all()
+        grouped: dict[int, list[File]] = defaultdict(list)
+        for f in files:
+            if f.asset_id is not None:
+                grouped[f.asset_id].append(f)
+        for aid, flist in grouped.items():
+            by_asset[aid] = [
+                (f.path, f.kind, f.size, f.mtime) for f in _media_files(flist)
+            ]
+
+    thumbs: dict[str, str] = {}
+    uncached_ids: list[int] = []
+
+    # Fast path: read already-cached thumbnails immediately without waiting behind uncached decodes
+    for aid in ids:
+        found_cached = False
+        for path, _kind, size, mtime in by_asset.get(aid, ()):
+            dest = thumb_cache_path(thumbs_dir, path, size, mtime)
+            try:
+                if dest.is_file() and dest.stat().st_size > 0:
+                    data = dest.read_bytes()
+                    thumbs[str(aid)] = (
+                        f"data:image/jpeg;base64,{base64.b64encode(data).decode('ascii')}"
+                    )
+                    found_cached = True
+                    break
+            except OSError:
+                continue
+        if not found_cached and aid in by_asset:
+            uncached_ids.append(aid)
+
+    if not uncached_ids:
+        return {"thumbs": thumbs}
+
+    cancel_event = threading.Event()
+
+    def _build_one(aid: int) -> tuple[int, str | None]:
+        if cancel_event.is_set():
+            return aid, None
+        for path, kind, size, mtime in by_asset.get(aid, ()):
+            if cancel_event.is_set():
+                return aid, None
+            dest = thumb_cache_path(thumbs_dir, path, size, mtime)
+            try:
+                make_thumbnail(path, kind, dest, thumb_size)
+                if cancel_event.is_set():
+                    return aid, None
+                data = dest.read_bytes()
+                return aid, f"data:image/jpeg;base64,{base64.b64encode(data).decode('ascii')}"
+            except Exception:  # noqa: BLE001
+                continue
+        return aid, None
+
+    pending: list[Future[tuple[int, str | None]]] = [
+        _THUMB_POOL.submit(_build_one, aid) for aid in uncached_ids
+    ]
+
+    while pending:
+        if await request.is_disconnected():
+            cancel_event.set()
+            for fut in pending:
+                fut.cancel()
+            return {"thumbs": thumbs}
+
+        still_pending: list[Future[tuple[int, str | None]]] = []
+        for fut in pending:
+            if fut.done():
+                try:
+                    aid, url = fut.result()
+                    if url is not None:
+                        thumbs[str(aid)] = url
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                still_pending.append(fut)
+        pending = still_pending
+        if pending:
+            await asyncio.sleep(0.05)
+
+    return {"thumbs": thumbs}
 
 
 @router.get("/reports/originals.csv")

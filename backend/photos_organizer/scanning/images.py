@@ -84,11 +84,25 @@ def load_image(path: str, kind: str, position: float = 0.5) -> Image.Image:
     return img.convert("RGB")
 
 
+def _load_for_thumbnail(path: str, kind: str, size: int) -> Image.Image:
+    """Fast loader for thumbnails: uses libjpeg DCT draft() downscaling for JPEGs."""
+    if kind == "photo" and ext_of(path) in {"jpg", "jpeg", "jpe"}:
+        opened = Image.open(long_path(path))
+        try:
+            opened.draft("RGB", (size * 2, size * 2))
+        except Exception:  # noqa: BLE001
+            pass
+        img: Image.Image = ImageOps.exif_transpose(opened)
+        img.load()
+        return img.convert("RGB")
+    return load_image(path, kind)
+
+
 def make_thumbnail(path: str, kind: str, dest: Path, size: int = 320) -> Path:
     if dest.is_file() and dest.stat().st_size > 0:
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
-    img = load_image(path, kind)
+    img = _load_for_thumbnail(path, kind, size)
     img.thumbnail((size, size))
     tmp = dest.with_name(f".{dest.stem}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
