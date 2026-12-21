@@ -78,6 +78,48 @@ Single source of truth for implementation progress. Update at the start and end 
 - API keys: stored only via `config.set_api_key` (OS keyring); the UI for entering keys comes with M5.
 
 ## Session log
+### 2026-12-14 – Fix mismatched & missing thumbnails in Duplicates review
+- Keyed on-disk thumbnails by SHA-1 of `(path, size, mtime)` (`thumb_cache_key` / `thumb_cache_path` in `scanning/images.py`), used across `routes_library.py` and `dedup/grouping.py`, so reused `asset_id`s after resets never serve stale thumbnails or pollute visual dedup signatures.
+- Fixed concurrent thumbnail write race on Windows with per-thread temp filenames in `make_thumbnail`, avoided `\\?\` prefix for short paths in `cv2.VideoCapture`/`rawpy.imread`, and added `raw.postprocess(half_size=True)` fallback for RAW files without embedded JPEG previews.
+- Added versioned `thumb_url` (`?v=<hash>`) in `asset_dict` and `Cache-Control` headers in `/api/thumbs/{asset_id}`, updated `DuplicatesPage.tsx` (plus `LibraryPage.tsx` and `EventsPage.tsx`), and added `backend/tests/test_thumbs.py`.
+
+### 2026-12-14 – Filesystem folder browser for path selection
+- Added `api/routes_fs.py` (`GET /api/fs/browse` with Windows drives/Home/Pictures/Desktop roots & directory listing, and `POST /api/fs/mkdir` rejecting reserved names and source folders) and registered in `main.py`.
+- Added `FolderBrowserModal.tsx` and wired **Browse…** buttons into `SourcesPage.tsx`, `SettingsPage.tsx` (with `allowCreate`), and `OrganizePage.tsx` (with `allowCreate`).
+- Added `backend/tests/test_fs.py` and extended `SourcesPage.test.tsx`; regenerated `docs/reference/openapi.json` and updated `CHANGELOG.md`.
+
+### 2026-12-14 – Step & full progress reset + failed job restart
+- Added `JobRunner.has_active_jobs()` and `JobRunner.restart(job_id)` (`jobs/runner.py`) and `POST /api/jobs/{job_id}/restart` (`api/routes_jobs.py`) to restart `failed`, `interrupted`, or `cancelled` jobs (409 when active or non-restartable, 404 when missing).
+- Added `jobs/reset.py` and `api/routes_reset.py` (`POST /api/reset/{step}` for `scan`, `dedup`, `events`, `llm`, `index`, `path_labels`, `organize`, and `all`) with FK-safe DB/virtual-table cleanup, optional flags, active-job 409 guard, and manifest-scoped target file deletion that never touches source originals.
+- Added `ResetConfirmModal.tsx`, `JobsPage.tsx` **Restart** button & color-coded status badges, and wired step/full reset controls into `SourcesPage`, `DuplicatesPage`, `EventsPage`, `SearchPage`, `OrganizePage`, `DashboardPage`, and `SettingsPage`.
+- Updated `docs/reference/openapi.json`, `docs/user-guide/index.md`, and `CHANGELOG.md`.
+- Results: `pytest` 97 passed, `ruff` clean, `mypy` clean, `vitest` 7 passed, `vite build` ok, `./scripts/check.ps1` passed.
+
+### 2026-12-13 – Event-folder organization, inline rename, GPS re-geocode, and persistent Organize preview
+- Changed `DEFAULT_TEMPLATE` to `{event_name|city|region|natural_area|"Other"}` (one folder per Event group, all formats together; ADR 0004 superseded).
+- Added `events/naming.py` (location-based default group naming with date/ID fallback and deduplication), wired into `grouping.py`, `propagation.py`, `analyzer.py`, and `split_event`.
+- Added `PATCH /api/events/{id}/name` and `POST /api/events/{id}/geocode` (`regeocode_event_from_gps`), plus `has_gps` in `GET /api/events`.
+- Updated `EventsPage.tsx` (inline group rename, **Location from GPS** button, concurrent non-interrupting **Ask AI again** & **Location from GPS** via `Set<number>` state) and `OrganizePage.tsx` + `FolderTreePreview.tsx` (persisted `["organize-preview"]` query cache across tab switches).
+- Offloaded `analyze_group` image/DB work to `asyncio.to_thread` in `llm/analyzer.py` and configured SQLite `busy_timeout=15000` in `db/session.py` for concurrent multi-threaded requests.
+- Results: `pytest` 87 passed, `ruff` clean, `mypy` clean, `vitest` 5 passed, `vite build` ok.
+
+### 2026-12-12 – Improved event grouping, multi-group merge, and filename convention
+- Added `events/folder_key.py`, date-indexed Union-Find (`max_gap_days=3.0`, `group_by_meaningful_folder=True`, `use_event_start_date=True`, `propagation_window_hours=72.0`), `EventGroup.name` (editable + LLM hint), `POST /api/events/merge` + Events UI checkboxes, and optional chronological + place filename renaming (`rename_files`, `filename_template`, `render_filename`).
+
+### 2026-12-07 – Previous-group navigation in Duplicates UI
+- Added `GET /api/duplicates/{group_id}` and a resolved-group history stack in `DuplicatesPage.tsx` (`Previous (P)` / `Backspace` and `Back to previous group` when pending queue empties).
+
+### 2026-12-07 – Optional LLM source-path extraction
+- Added `use_source_path_context` / `source_path_position` in `config.py`, `PathLabelCache` model, `extract_path_labels` across Gemini/OpenAI/Ollama/Mock providers, `llm/path_labels.py`, `{source_context}` template token, `"path_labels"` job, `/api/path-labels` endpoints, and Organize/Settings UI controls.
+
+### 2026-12-07 – Multi-keep & skip-all duplicate selection
+- Added `dup_group.kept_asset_ids_json` (with auto-migration in `init_db`), `get_kept_ids`, `is_resolved`, multi-ID & empty `kept_asset_ids` in `/api/duplicates/{id}/resolve`, planner/reports support, and multi-select checkboxes + "Keep all" + "Skip all" in `DuplicatesPage.tsx`.
+
+### 2026-12-04 – Configurable duplicate criteria (ADR 0005)
+- Replaced `exact|resized|similar` with 4 configurable `DupKind` criteria (`exact_binary`, `different_format`, `different_resolution`, `graphical_adjusted`).
+- Added `dedup/compare.py` (64×64 ZNCC + Sobel edge correlation + RGB MAE) to separate graphical edits from geometrical edits (crops/flips rejected).
+- Updated `config.py`, `dedup/grouping.py`, `dedup/rules.py`, `jobs/pipeline.py`, `organize/planner.py`, `routes_llm.py`, `routes_duplicates.py`, `SettingsPage.tsx`, `DuplicatesPage.tsx`, `OrganizePage.tsx`, fixtures, tests, and docs.
+
 ### 2026-11-30 – M8
 - T8.1, T8.2, T8.3, T8.4: `DashboardPage.tsx` (stepper, totals, next recommended action), `scripts/build.ps1`, `scripts/export_openapi.py`, `docs/user-guide/index.md`, `DashboardPage.test.tsx`, `CONTEXT.md` updated.
 - Results: `pytest` 45 passed, `ruff` clean, `mypy` clean, `vitest` 4 passed, `vite build` ok, `./scripts/check.ps1` passed.

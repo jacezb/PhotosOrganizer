@@ -10,11 +10,14 @@ import {
   Title,
 } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, type ResetStep } from "../api/client";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 
 export function DashboardPage() {
   const nav = useNavigate();
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
   const sources = useQuery({ queryKey: ["sources"], queryFn: api.listSources });
   const stats = useQuery({ queryKey: ["stats"], queryFn: api.stats });
   const estimate = useQuery({ queryKey: ["llm-estimate"], queryFn: api.llmEstimate });
@@ -31,7 +34,12 @@ export function DashboardPage() {
 
   return (
     <Stack>
-      <Title order={2}>Dashboard</Title>
+      <Group justify="space-between">
+        <Title order={2}>Dashboard</Title>
+        <Button variant="light" color="red" onClick={() => setResetStep("all")}>
+          Reset all progress
+        </Button>
+      </Group>
       <Text c="dimmed">
         Follow the steps below to scan, deduplicate, geolocate, and organize your photos and videos.
         Originals in source folders are never modified.
@@ -105,6 +113,7 @@ export function DashboardPage() {
           </Group>
         </Group>
       </Card>
+      <ResetConfirmModal step={resetStep} onClose={() => setResetStep(null)} />
     </Stack>
   );
 }

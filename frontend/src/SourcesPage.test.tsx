@@ -15,6 +15,24 @@ beforeEach(() => {
     vi.fn(async (url: string, init?: RequestInit) => {
       const json = (body: unknown, status = 200) =>
         new Response(status === 204 ? null : JSON.stringify(body), { status });
+      if (url.startsWith("/api/fs/browse")) {
+        const u = new URL(url, "http://localhost");
+        const p = u.searchParams.get("path");
+        if (!p) {
+          return json({
+            current: null,
+            parent: null,
+            roots: [{ label: "C:", path: "C:\\" }],
+            entries: [{ name: "C:", path: "C:\\" }],
+          });
+        }
+        return json({
+          current: p,
+          parent: p === "C:\\" ? null : "C:\\",
+          roots: [{ label: "C:", path: "C:\\" }],
+          entries: p === "C:\\" ? [{ name: "Pictures", path: "C:\\Pictures" }] : [],
+        });
+      }
       if (init?.method === "POST") {
         const { path } = JSON.parse(init.body as string);
         if (path === "bad") return json({ detail: "Folder does not exist" }, 422);
@@ -64,4 +82,14 @@ test("shows the server error when the folder is rejected", async () => {
   await user.type(await screen.findByLabelText("Folder path"), "bad");
   await user.click(screen.getByRole("button", { name: "Add folder" }));
   expect(await screen.findByText("Folder does not exist")).toBeInTheDocument();
+});
+
+test("browses filesystem and selects a folder into the input", async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole("button", { name: "Browse…" }));
+  await user.click(await screen.findByRole("button", { name: "C:" }));
+  await user.click(await screen.findByText("Pictures"));
+  await user.click(screen.getByRole("button", { name: "Select this folder" }));
+  expect(screen.getByLabelText("Folder path")).toHaveValue("C:\\Pictures");
 });

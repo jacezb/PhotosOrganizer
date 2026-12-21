@@ -12,6 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import Settings
 from photos_organizer.db.models import Asset, Description, EventGroup, File, LlmResult
+from photos_organizer.dedup.rules import excluded_duplicate_asset_ids
+from photos_organizer.events.naming import (
+    deduplicate_group_name,
+    is_auto_fallback_name,
+    location_group_name,
+)
 from photos_organizer.events.representatives import pick_representatives
 from photos_organizer.llm.base import LocationGuess, VisionProvider
 from photos_organizer.scanning.images import load_image
@@ -56,6 +62,9 @@ def _apply_guess(s: Session, grp: EventGroup, guess: LocationGuess, min_confiden
     }
     grp.location_json = json.dumps(loc)
     grp.status = "review" if guess.confidence < min_confidence else "llm_done"
+    if is_auto_fallback_name(grp.name, start=grp.start, group_id=grp.id):
+        candidate = location_group_name(loc, start=grp.start, group_id=grp.id)
+        grp.name = deduplicate_group_name(s, candidate, exclude_id=grp.id)
 
     desc_text = guess.scene_description
     if guess.tags:
@@ -76,25 +85,25 @@ def _apply_guess(s: Session, grp: EventGroup, guess: LocationGuess, min_confiden
             existing.origin = "llm"
 
 
-async def analyze_group(
+def _prepare_group_images(
     sf: sessionmaker[Session],
     group_id: int,
-    provider: VisionProvider,
     settings: Settings,
     *,
-    num_reps: int | None = None,
-    bypass_cache: bool = False,
-) -> tuple[LocationGuess, bool]:
-    """Analyze one EventGroup. Returns (guess, used_cache)."""
+    num_reps: int | None,
+    bypass_cache: bool,
+) -> tuple[list[bytes], dict[str, object], str, LocationGuess | None]:
+    """Load group hints/images and check cache synchronously (runs in worker thread)."""
     with sf() as s:
         grp = s.get(EventGroup, group_id)
         if grp is None:
             raise KeyError(group_id)
+        excluded_ids = excluded_duplicate_asset_ids(s)
         members = [
             (a, s.query(File).filter(File.asset_id == a.id).all())
             for a in s.query(Asset).filter(Asset.event_group_id == group_id).all()
+            if a.id not in excluded_ids
         ]
-        # Neighbouring group hint
         prev_grp = (
             s.query(EventGroup)
             .filter(EventGroup.id < group_id, EventGroup.location_json.isnot(None))
@@ -104,6 +113,7 @@ async def analyze_group(
         prev_hint = prev_grp.location_json if prev_grp else None
         hints: dict[str, object] = {
             "date": grp.start.strftime("%Y-%m-%d") if grp.start else None,
+            "folder_name": grp.name,
             "previous_group_location": prev_hint,
         }
 
@@ -136,15 +146,27 @@ async def analyze_group(
                 assert grp is not None
                 _apply_guess(s, grp, guess, settings.llm.min_confidence)
                 s.commit()
-                return guess, True
+                return images, hints, cache_key, guess
 
-    guess = await provider.describe_location(images, hints)
+    return images, hints, cache_key, None
+
+
+def _save_group_guess(
+    sf: sessionmaker[Session],
+    group_id: int,
+    provider_name: str,
+    provider_model: str,
+    guess: LocationGuess,
+    cache_key: str,
+    min_confidence: float,
+) -> None:
+    """Persist LLM result and update EventGroup/Assets synchronously (runs in worker thread)."""
     with sf() as s:
         s.add(
             LlmResult(
                 event_group_id=group_id,
-                provider=provider.name,
-                model=provider.model,
+                provider=provider_name,
+                model=provider_model,
                 json=guess.model_dump_json(),
                 confidence=guess.confidence,
                 image_sha256=cache_key,
@@ -152,8 +174,42 @@ async def analyze_group(
         )
         grp = s.get(EventGroup, group_id)
         assert grp is not None
-        _apply_guess(s, grp, guess, settings.llm.min_confidence)
+        _apply_guess(s, grp, guess, min_confidence)
         s.commit()
+
+
+async def analyze_group(
+    sf: sessionmaker[Session],
+    group_id: int,
+    provider: VisionProvider,
+    settings: Settings,
+    *,
+    num_reps: int | None = None,
+    bypass_cache: bool = False,
+) -> tuple[LocationGuess, bool]:
+    """Analyze one EventGroup. Returns (guess, used_cache)."""
+    images, hints, cache_key, cached_guess = await asyncio.to_thread(
+        _prepare_group_images,
+        sf,
+        group_id,
+        settings,
+        num_reps=num_reps,
+        bypass_cache=bypass_cache,
+    )
+    if cached_guess is not None:
+        return cached_guess, True
+
+    guess = await provider.describe_location(images, hints)
+    await asyncio.to_thread(
+        _save_group_guess,
+        sf,
+        group_id,
+        provider.name,
+        provider.model,
+        guess,
+        cache_key,
+        settings.llm.min_confidence,
+    )
     return guess, False
 
 

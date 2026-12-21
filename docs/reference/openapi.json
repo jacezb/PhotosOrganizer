@@ -33,16 +33,21 @@
         "title": "Criterion",
         "type": "string"
       },
+      "DupKind": {
+        "enum": [
+          "exact_binary",
+          "different_format",
+          "different_resolution",
+          "graphical_adjusted"
+        ],
+        "title": "DupKind",
+        "type": "string"
+      },
       "DupRuleConfig": {
         "properties": {
           "applies_to": {
             "items": {
-              "enum": [
-                "exact",
-                "resized",
-                "similar"
-              ],
-              "type": "string"
+              "$ref": "#/components/schemas/DupKind"
             },
             "title": "Applies To",
             "type": "array"
@@ -157,6 +162,17 @@
             ],
             "title": "Country"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "place": {
             "anyOf": [
               {
@@ -196,12 +212,98 @@
         "title": "MergeBody",
         "type": "object"
       },
+      "MergeManyBody": {
+        "properties": {
+          "group_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Ids",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "target_group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Group Id"
+          }
+        },
+        "required": [
+          "group_ids"
+        ],
+        "title": "MergeManyBody",
+        "type": "object"
+      },
+      "MkdirIn": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "title": "Parent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "name"
+        ],
+        "title": "MkdirIn",
+        "type": "object"
+      },
+      "PathLabelPatch": {
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "rel_dir": {
+            "title": "Rel Dir",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rel_dir"
+        ],
+        "title": "PathLabelPatch",
+        "type": "object"
+      },
       "PreviewRequest": {
         "properties": {
-          "exclude_similar": {
-            "default": false,
-            "title": "Exclude Similar",
-            "type": "boolean"
+          "filename_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename Template"
           },
           "folder_template": {
             "anyOf": [
@@ -214,6 +316,17 @@
             ],
             "title": "Folder Template"
           },
+          "rename_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename Files"
+          },
           "target_dir": {
             "anyOf": [
               {
@@ -224,16 +337,103 @@
               }
             ],
             "title": "Target Dir"
+          },
+          "use_source_path_context": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Source Path Context"
           }
         },
         "title": "PreviewRequest",
         "type": "object"
       },
+      "RenameBody": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "RenameBody",
+        "type": "object"
+      },
+      "ResetOptions": {
+        "properties": {
+          "clear_cache": {
+            "default": false,
+            "title": "Clear Cache",
+            "type": "boolean"
+          },
+          "clear_hashes": {
+            "default": false,
+            "title": "Clear Hashes",
+            "type": "boolean"
+          },
+          "delete_target_files": {
+            "default": false,
+            "title": "Delete Target Files",
+            "type": "boolean"
+          },
+          "include_rules": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Include Rules"
+          },
+          "include_sources": {
+            "default": true,
+            "title": "Include Sources",
+            "type": "boolean"
+          },
+          "reset_settings": {
+            "default": false,
+            "title": "Reset Settings",
+            "type": "boolean"
+          }
+        },
+        "title": "ResetOptions",
+        "type": "object"
+      },
       "ResolveBody": {
         "properties": {
           "kept_asset_id": {
-            "title": "Kept Asset Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Asset Id"
+          },
+          "kept_asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Asset Ids"
           },
           "remember_rule": {
             "anyOf": [
@@ -246,14 +446,58 @@
             ]
           }
         },
-        "required": [
-          "kept_asset_id"
-        ],
         "title": "ResolveBody",
         "type": "object"
       },
       "SettingsPatch": {
         "properties": {
+          "dedup_content_max_rgb_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Content Max Rgb Mae"
+          },
+          "dedup_enabled_criteria": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DupKind"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Enabled Criteria"
+          },
+          "dedup_geometry_min_similarity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dedup Geometry Min Similarity"
+          },
+          "filename_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename Template"
+          },
           "folder_template": {
             "anyOf": [
               {
@@ -264,6 +508,39 @@
               }
             ],
             "title": "Folder Template"
+          },
+          "grouping_by_meaningful_folder": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping By Meaningful Folder"
+          },
+          "grouping_max_gap_days": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping Max Gap Days"
+          },
+          "grouping_use_event_start_date": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grouping Use Event Start Date"
           },
           "llm_model": {
             "anyOf": [
@@ -309,6 +586,28 @@
             ],
             "title": "Nominatim Enabled"
           },
+          "rename_files": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rename Files"
+          },
+          "source_path_position": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Path Position"
+          },
           "target_dir": {
             "anyOf": [
               {
@@ -319,6 +618,17 @@
               }
             ],
             "title": "Target Dir"
+          },
+          "use_source_path_context": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Source Path Context"
           }
         },
         "title": "SettingsPatch",
@@ -369,6 +679,20 @@
           "asset_ids"
         ],
         "title": "SplitBody",
+        "type": "object"
+      },
+      "ThumbBatchRequest": {
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "title": "Asset Ids",
+            "type": "array"
+          }
+        },
+        "title": "ThumbBatchRequest",
         "type": "object"
       },
       "ValidationError": {
@@ -577,6 +901,78 @@
         ]
       }
     },
+    "/api/duplicates/criteria": {
+      "get": {
+        "operationId": "list_dup_kinds_api_duplicates_criteria_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response List Dup Kinds Api Duplicates Criteria Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Dup Kinds",
+        "tags": [
+          "duplicates"
+        ]
+      }
+    },
+    "/api/duplicates/{group_id}": {
+      "get": {
+        "operationId": "get_duplicate_api_duplicates__group_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Duplicate Api Duplicates  Group Id  Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Duplicate",
+        "tags": [
+          "duplicates"
+        ]
+      }
+    },
     "/api/duplicates/{group_id}/resolve": {
       "post": {
         "operationId": "resolve_duplicate_api_duplicates__group_id__resolve_post",
@@ -748,6 +1144,51 @@
         ]
       }
     },
+    "/api/events/merge": {
+      "post": {
+        "operationId": "merge_many_events_api_events_merge_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MergeManyBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Merge Many Events Api Events Merge Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge Many Events",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "/api/events/{group_id}": {
       "get": {
         "operationId": "get_event_api_events__group_id__get",
@@ -758,6 +1199,26 @@
             "required": true,
             "schema": {
               "title": "Group Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 120,
+              "title": "Limit",
               "type": "integer"
             }
           }
@@ -787,6 +1248,50 @@
           }
         },
         "summary": "Get Event",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/{group_id}/geocode": {
+      "post": {
+        "operationId": "geocode_event_api_events__group_id__geocode_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Geocode Event Api Events  Group Id  Geocode Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Geocode Event",
         "tags": [
           "events"
         ]
@@ -902,6 +1407,60 @@
         ]
       }
     },
+    "/api/events/{group_id}/name": {
+      "patch": {
+        "operationId": "rename_event_api_events__group_id__name_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "group_id",
+            "required": true,
+            "schema": {
+              "title": "Group Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Rename Event Api Events  Group Id  Name Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Event",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "/api/events/{group_id}/reask": {
       "post": {
         "operationId": "reask_event_api_events__group_id__reask_post",
@@ -1012,6 +1571,104 @@
         ]
       }
     },
+    "/api/fs/browse": {
+      "get": {
+        "operationId": "browse_fs_api_fs_browse_get",
+        "parameters": [
+          {
+            "description": "Directory path to list; omit for roots/drives.",
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Directory path to list; omit for roots/drives.",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Browse Fs Api Fs Browse Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Browse Fs",
+        "tags": [
+          "fs"
+        ]
+      }
+    },
+    "/api/fs/mkdir": {
+      "post": {
+        "operationId": "create_folder_api_fs_mkdir_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MkdirIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Create Folder Api Fs Mkdir Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Folder",
+        "tags": [
+          "fs"
+        ]
+      }
+    },
     "/api/health": {
       "get": {
         "operationId": "health_api_health_get",
@@ -1114,6 +1771,50 @@
           }
         },
         "summary": "Stream",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/api/jobs/{job_id}/restart": {
+      "post": {
+        "operationId": "restart_job_api_jobs__job_id__restart_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Restart Job Api Jobs  Job Id  Restart Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restart Job",
         "tags": [
           "jobs"
         ]
@@ -1300,6 +2001,73 @@
         ]
       }
     },
+    "/api/path-labels": {
+      "get": {
+        "operationId": "list_path_labels_api_path_labels_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response List Path Labels Api Path Labels Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Path Labels",
+        "tags": [
+          "llm"
+        ]
+      },
+      "patch": {
+        "operationId": "update_path_label_api_path_labels_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PathLabelPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Update Path Label Api Path Labels Patch",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Path Label",
+        "tags": [
+          "llm"
+        ]
+      }
+    },
     "/api/reports/duplicates.{fmt}": {
       "get": {
         "operationId": "duplicates_report_api_reports_duplicates__fmt__get",
@@ -1380,6 +2148,79 @@
         "summary": "Originals Csv",
         "tags": [
           "library"
+        ]
+      }
+    },
+    "/api/reset/{step}": {
+      "post": {
+        "operationId": "reset_pipeline_step_api_reset__step__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "step",
+            "required": true,
+            "schema": {
+              "title": "Step",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ResetOptions"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Options"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "title": "Response Reset Pipeline Step Api Reset  Step  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Pipeline Step",
+        "tags": [
+          "reset"
         ]
       }
     },
@@ -1902,6 +2743,55 @@
         ]
       }
     },
+    "/api/thumbs/batch": {
+      "post": {
+        "description": "Generate/load up to 60 thumbnails in parallel and return base64 JPEG data URLs.\n\nDisconnect-aware: cancels pending thumbnail work immediately if the client aborts.",
+        "operationId": "thumbs_batch_api_thumbs_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThumbBatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "additionalProperties": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "title": "Response Thumbs Batch Api Thumbs Batch Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Thumbs Batch",
+        "tags": [
+          "library"
+        ]
+      }
+    },
     "/api/thumbs/{asset_id}": {
       "get": {
         "operationId": "thumb_api_thumbs__asset_id__get",
@@ -1913,6 +2803,22 @@
             "schema": {
               "title": "Asset Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "V"
             }
           }
         ],

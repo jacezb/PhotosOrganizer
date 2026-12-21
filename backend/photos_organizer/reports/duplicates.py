@@ -10,6 +10,7 @@ from openpyxl import Workbook
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.db.models import Asset, DupGroup, DupRule, File
+from photos_organizer.dedup.rules import get_kept_ids, is_resolved
 
 COLUMNS = [
     "group_id",
@@ -38,11 +39,11 @@ def _rows(sf: sessionmaker[Session]) -> list[list[object]]:
                 if g.status == "auto" and g.rule_id
                 else g.status
             )
+            resolved = is_resolved(g)
+            kept_ids = get_kept_ids(g)
             assets = s.query(Asset).filter(Asset.dup_group_id == g.id).order_by(Asset.id).all()
             for a in assets:
-                kept = (
-                    "yes" if g.kept_asset_id == a.id else ("no" if g.kept_asset_id else "pending")
-                )
+                kept = "yes" if a.id in kept_ids else ("no" if resolved else "pending")
                 res = f"{a.width}x{a.height}" if a.width and a.height else ""
                 files = s.query(File).filter(File.asset_id == a.id, File.kind != "sidecar").all()
                 for f in files:

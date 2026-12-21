@@ -26,11 +26,11 @@ One physical file. Columns: `id`, `path` (unique), `size`, `mtime`, `sha256`, `k
 
 ### asset
 A photo or video, possibly a bundle of several files (RAW+JPEG, Live Photo). Columns: `id`, `taken_at`, `date_source`
-(`exif|quicktime|filename|mtime`), `lat`, `lon`, `loc_source` (`gps|propagated|llm|manual`), `country`, `region`, `city`,
+(`exif|quicktime|filename|path|mtime`), `lat`, `lon`, `loc_source` (`gps|propagated|llm|manual`), `country`, `region`, `city`,
 `place`, `width`, `height`, `camera`, `media_kind` (`photo|video`), `duration` (seconds, videos), `phash`, `dhash`, `dup_group_id`, `event_group_id`.
 
 ### dup_group
-A set of duplicate assets. Columns: `id`, `kind` (`exact|resized|similar`), `kept_asset_id`, `status`
+A set of duplicate assets. Columns: `id`, `kind` (`exact_binary|different_format|different_resolution|graphical_adjusted`), `kept_asset_id` (first kept asset), `kept_asset_ids_json` (JSON list when keeping one or more copies), `status`
 (`pending|auto|manual`), `rule_id` (→ dup_rule).
 
 ### dup_rule
@@ -38,7 +38,7 @@ A saved rule that auto-resolves duplicate groups. Columns: `id`, `name`, `applie
 `criteria` (JSON ordered list), `auto_apply`.
 
 ### event_group
-Photos taken at the same occasion. Columns: `id`, `start`, `end`, `location_json`, `status`
+Photos taken at the same occasion. Columns: `id`, `name` (meaningful folder name or manual trip name), `start`, `end`, `location_json`, `status`
 (`llm_pending|llm_done|gps|manual`).
 
 ### llm_result
@@ -53,6 +53,10 @@ Background jobs and their progress. Columns: `id`, `kind`, `status`
 
 ### geocode_cache
 Cached Nominatim reverse-geocoding responses on a ~110 m grid. Columns: `grid_key` (PK), `json`.
+
+### path_label_cache
+Cached LLM-extracted or manually edited labels for relative source directories. Columns: `rel_dir` (PK), `label`,
+`origin` (`llm|manual`), `provider`, `model`.
 
 ## Virtual tables (created in `db/session.py`)
 - `vec_descriptions(asset_id, embedding float[1024])` – `sqlite-vec` KNN index for text embeddings.

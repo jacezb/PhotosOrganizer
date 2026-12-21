@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.config import Settings
+from photos_organizer.config import DupKind, Settings
 from photos_organizer.db.models import SourceFolder
 from photos_organizer.dedup.grouping import build_duplicate_groups
 from photos_organizer.dedup.hashing import compute_asset_perceptual_hashes, compute_file_hashes
@@ -17,6 +17,7 @@ from photos_organizer.events.propagation import geocode_gps_assets, propagate_gr
 from photos_organizer.geo.nominatim import NominatimClient
 from photos_organizer.jobs.runner import JobContext, StageFn
 from photos_organizer.llm.analyzer import analyze_pending_groups
+from photos_organizer.llm.path_labels import extract_missing_path_labels
 from photos_organizer.llm.providers import make_provider
 from photos_organizer.metadata.exif import find_exiftool
 from photos_organizer.organize.executor import execute_copy_plan
@@ -77,15 +78,22 @@ def make_dedup_job(settings: Settings, sf: sessionmaker[Session]) -> StageFn:
             on_progress=lambda d, t: ctx.report(d, t, "Hashing files"),
         )
         ctx.checkpoint()
-        ctx.report(0, 0, "Computing perceptual hashes")
-        compute_asset_perceptual_hashes(
-            sf,
-            checkpoint=ctx.checkpoint,
-            on_progress=lambda d, t: ctx.report(d, t, "Perceptual hashing"),
-        )
-        ctx.checkpoint()
+        if set(settings.dedup.enabled_criteria) - {DupKind.EXACT_BINARY}:
+            ctx.report(0, 0, "Computing perceptual hashes")
+            compute_asset_perceptual_hashes(
+                sf,
+                checkpoint=ctx.checkpoint,
+                on_progress=lambda d, t: ctx.report(d, t, "Perceptual hashing"),
+            )
+            ctx.checkpoint()
         ctx.report(0, 0, "Grouping duplicates")
-        build_duplicate_groups(sf, settings.dedup)
+        build_duplicate_groups(
+            sf,
+            settings.dedup,
+            thumbs_dir=settings.data_dir / "thumbs",
+            checkpoint=ctx.checkpoint,
+            on_progress=lambda d, t, m: ctx.report(d, t, m),
+        )
         apply_rules(sf, only_pending=True)
         inv = inventory_path(settings)
         write_inventory(sf, inv)
@@ -149,6 +157,21 @@ def make_organize_job(settings: Settings, sf: sessionmaker[Session]) -> StageFn:
             plan,
             checkpoint=ctx.checkpoint,
             on_progress=lambda d, t, p: ctx.report(d, t, f"Copying: {p}"),
+        )
+
+    return run
+
+
+def make_path_labels_job(settings: Settings, sf: sessionmaker[Session]) -> StageFn:
+    """Extract meaningful folder labels from relative source paths via LLM."""
+
+    def run(ctx: JobContext) -> None:
+        provider = make_provider(settings)
+        extract_missing_path_labels(
+            sf,
+            provider,
+            checkpoint=ctx.checkpoint,
+            on_progress=lambda d, t, m: ctx.report(d, t, f"Path labels: {m}"),
         )
 
     return run

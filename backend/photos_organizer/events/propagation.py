@@ -8,6 +8,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.config import GroupingSettings
 from photos_organizer.db.models import Asset, EventGroup
+from photos_organizer.events.naming import (
+    deduplicate_group_name,
+    is_auto_fallback_name,
+    location_group_name,
+)
 from photos_organizer.geo.nominatim import NominatimClient
 from photos_organizer.geo.reverse import GeoPlace, reverse_geocode_batch
 
@@ -109,18 +114,105 @@ def propagate_group_locations(
                     stats["propagated"] += 1
 
             first = gps_anchors[0]
-            grp.location_json = json.dumps(
-                {
-                    "country": first.country,
-                    "region": first.region,
-                    "city": first.city,
-                    "place": first.place,
-                }
-            )
+            loc = {
+                "country": first.country,
+                "region": first.region,
+                "city": first.city,
+                "place": first.place,
+            }
+            grp.location_json = json.dumps(loc)
             grp.status = "gps"
+            if is_auto_fallback_name(grp.name, start=grp.start, group_id=grp.id):
+                candidate = location_group_name(loc, start=grp.start, group_id=grp.id)
+                grp.name = deduplicate_group_name(s, candidate, exclude_id=grp.id)
             stats["gps_groups"] += 1
         s.commit()
     return stats
+
+
+def regeocode_event_from_gps(
+    sf: sessionmaker[Session],
+    group_id: int,
+    settings: GroupingSettings | None = None,
+    *,
+    nominatim: NominatimClient | None = None,
+) -> dict[str, object]:
+    """Re-compute location from GPS coordinates for all GPS-tagged members of an EventGroup."""
+    cfg = settings or GroupingSettings()
+    window_s = cfg.propagation_window_hours * 3600
+
+    with sf() as s:
+        grp = s.get(EventGroup, group_id)
+        if grp is None:
+            raise KeyError(group_id)
+
+        members = (
+            s.query(Asset)
+            .filter(Asset.event_group_id == grp.id)
+            .order_by(Asset.taken_at.asc(), Asset.id.asc())
+            .all()
+        )
+        gps_members = [m for m in members if m.lat is not None and m.lon is not None]
+        if not gps_members:
+            raise ValueError("No photos in this event group have GPS coordinates")
+
+        coords = [(float(m.lat), float(m.lon)) for m in gps_members]  # type: ignore[arg-type]
+        places = reverse_geocode_batch(coords)
+        for m, place in zip(gps_members, places, strict=True):
+            m.country = place.country
+            m.region = place.region
+            m.city = place.city
+            m.place = None
+            m.loc_source = "gps"
+            if nominatim is not None and m.lat is not None and m.lon is not None:
+                detail = nominatim.lookup(m.lat, m.lon)
+                if detail:
+                    m.country = detail.country or m.country
+                    m.region = detail.region or m.region
+                    m.city = detail.city or m.city
+                    m.place = detail.landmark or detail.district or detail.natural_area
+
+        for m in members:
+            if m.lat is not None and m.lon is not None:
+                continue
+            best: Asset | None = None
+            best_dt = window_s + 1
+            for anc in gps_members:
+                if m.taken_at and anc.taken_at:
+                    dt = abs((m.taken_at - anc.taken_at).total_seconds())
+                else:
+                    dt = 0.0
+                if dt <= window_s and dt < best_dt:
+                    best_dt = dt
+                    best = anc
+            if best is not None:
+                m.country, m.region, m.city, m.place = (
+                    best.country,
+                    best.region,
+                    best.city,
+                    best.place,
+                )
+                m.loc_source = "propagated"
+
+        first = gps_members[0]
+        loc = {
+            "country": first.country,
+            "region": first.region,
+            "city": first.city,
+            "place": first.place,
+        }
+        grp.location_json = json.dumps(loc)
+        grp.status = "gps"
+        if is_auto_fallback_name(grp.name, start=grp.start, group_id=grp.id):
+            candidate = location_group_name(loc, start=grp.start, group_id=grp.id)
+            grp.name = deduplicate_group_name(s, candidate, exclude_id=grp.id)
+        s.commit()
+        return {
+            "status": grp.status,
+            "name": grp.name,
+            "location": loc,
+            "gps_assets": len(gps_members),
+        }
 
 
 def place_to_dict(p: GeoPlace) -> dict[str, str | None]:

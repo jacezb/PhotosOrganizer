@@ -12,13 +12,14 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
 from photos_organizer.api.routes_library import asset_dict
-from photos_organizer.config import Settings
+from photos_organizer.config import DupKind, Settings
 from photos_organizer.db.models import Asset, DupGroup, DupRule, File
 from photos_organizer.dedup.rules import (
     DEFAULT_FORMAT_ORDER,
     Criterion,
     DupRuleConfig,
     apply_rules,
+    get_kept_ids,
     suggest_keeper,
 )
 from photos_organizer.reports.duplicates import (
@@ -41,8 +42,25 @@ def _settings(request: Request) -> Settings:
 
 
 class ResolveBody(BaseModel):
-    kept_asset_id: int
+    kept_asset_id: int | None = None
+    kept_asset_ids: list[int] | None = None
     remember_rule: DupRuleConfig | None = None
+
+
+def _serialize_group(s: Session, g: DupGroup) -> dict[str, object]:
+    assets = s.query(Asset).filter(Asset.dup_group_id == g.id).order_by(Asset.id).all()
+    members_with_files = [(a, s.query(File).filter(File.asset_id == a.id).all()) for a in assets]
+    suggested = suggest_keeper(members_with_files) if members_with_files else None
+    return {
+        "id": g.id,
+        "kind": g.kind,
+        "status": g.status,
+        "kept_asset_id": g.kept_asset_id,
+        "kept_asset_ids": sorted(get_kept_ids(g)),
+        "suggested_asset_id": suggested,
+        "rule_id": g.rule_id,
+        "members": [asset_dict(a, files) for a, files in members_with_files],
+    }
 
 
 @router.get("/duplicates")
@@ -62,25 +80,35 @@ def list_duplicates(
             q = q.filter(DupGroup.kind == kind)
         total = q.count()
         groups = q.order_by(DupGroup.id).offset(offset).limit(limit).all()
-        items: list[dict[str, object]] = []
-        for g in groups:
-            assets = s.query(Asset).filter(Asset.dup_group_id == g.id).order_by(Asset.id).all()
-            members_with_files = [
-                (a, s.query(File).filter(File.asset_id == a.id).all()) for a in assets
-            ]
-            suggested = suggest_keeper(members_with_files) if members_with_files else None
-            items.append(
-                {
-                    "id": g.id,
-                    "kind": g.kind,
-                    "status": g.status,
-                    "kept_asset_id": g.kept_asset_id,
-                    "suggested_asset_id": suggested,
-                    "rule_id": g.rule_id,
-                    "members": [asset_dict(a, files) for a, files in members_with_files],
-                }
-            )
-        return {"total": total, "items": items}
+        return {"total": total, "items": [_serialize_group(s, g) for g in groups]}
+
+
+@router.get("/duplicates/criteria")
+def list_dup_kinds() -> list[dict[str, str]]:
+    return [
+        {"value": DupKind.EXACT_BINARY.value, "label": "Exact binary match (identical bytes)"},
+        {
+            "value": DupKind.DIFFERENT_FORMAT.value,
+            "label": "Different binary format (same content & resolution)",
+        },
+        {
+            "value": DupKind.DIFFERENT_RESOLUTION.value,
+            "label": "Different resolution (resized copy)",
+        },
+        {
+            "value": DupKind.GRAPHICAL_ADJUSTED.value,
+            "label": "Graphical adjustments (brightness/color/filters, same geometry)",
+        },
+    ]
+
+
+@router.get("/duplicates/{group_id}")
+def get_duplicate(group_id: int, request: Request) -> dict[str, object]:
+    with _sf(request)() as s:
+        g = s.get(DupGroup, group_id)
+        if g is None:
+            raise HTTPException(404, "Group not found")
+        return _serialize_group(s, g)
 
 
 @router.post("/duplicates/{group_id}/resolve")
@@ -90,9 +118,16 @@ def resolve_duplicate(group_id: int, body: ResolveBody, request: Request) -> dic
         if g is None:
             raise HTTPException(404, "Group not found")
         member_ids = {a.id for a in s.query(Asset).filter(Asset.dup_group_id == group_id).all()}
-        if body.kept_asset_id not in member_ids:
-            raise HTTPException(422, "kept_asset_id is not a member of this group")
-        g.kept_asset_id = body.kept_asset_id
+        if body.kept_asset_ids is not None:
+            ids = list(dict.fromkeys(body.kept_asset_ids))
+        elif body.kept_asset_id is not None:
+            ids = [body.kept_asset_id]
+        else:
+            raise HTTPException(422, "Provide kept_asset_ids or kept_asset_id")
+        if any(x not in member_ids for x in ids):
+            raise HTTPException(422, "kept_asset_ids must be a subset of group members")
+        g.kept_asset_id = ids[0] if ids else None
+        g.kept_asset_ids_json = json.dumps(ids)
         g.status = "manual"
         g.rule_id = None
         rule_id: int | None = None
@@ -100,7 +135,7 @@ def resolve_duplicate(group_id: int, body: ResolveBody, request: Request) -> dic
             rc = body.remember_rule
             rule = DupRule(
                 name=rc.name,
-                applies_to=json.dumps(rc.applies_to),
+                applies_to=json.dumps([str(k) for k in rc.applies_to]),
                 criteria=json.dumps(
                     {
                         "criteria": [str(c) for c in rc.criteria],
@@ -128,6 +163,7 @@ def undo_duplicate(group_id: int, request: Request) -> dict[str, str]:
         if g is None:
             raise HTTPException(404, "Group not found")
         g.kept_asset_id = None
+        g.kept_asset_ids_json = None
         g.status = "pending"
         g.rule_id = None
         s.commit()
@@ -162,7 +198,7 @@ def create_rule(body: DupRuleConfig, request: Request) -> dict[str, object]:
     with _sf(request)() as s:
         rule = DupRule(
             name=body.name,
-            applies_to=json.dumps(body.applies_to),
+            applies_to=json.dumps([str(k) for k in body.applies_to]),
             criteria=json.dumps(
                 {
                     "criteria": [str(c) for c in body.criteria],

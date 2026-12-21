@@ -11,11 +11,13 @@ from typing import Any
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from photos_organizer.db.models import Asset, Description, File
+from photos_organizer.db.models import Asset, Description, File, SourceFolder
+from photos_organizer.llm.path_labels import normalize_rel_dir
 from photos_organizer.metadata.dates import resolve_date
 from photos_organizer.metadata.exif import extract_gps, read_metadata
 
 _RANK = {"raw": 0, "photo": 1, "video": 2, "sidecar": 3}
+_DATE_RANK = {"exif": 0, "quicktime": 1, "filename": 2, "path": 3, "mtime": 4}
 
 
 def extract_metadata(
@@ -78,6 +80,7 @@ def build_assets(sf: sessionmaker[Session]) -> dict[str, int]:
     """Group files by (folder, stem) into assets and (re)fill asset fields from metadata."""
     stats = {"assets": 0, "created": 0, "merged": 0, "orphans_removed": 0}
     with sf() as s:
+        sources = {x.id: x.path for x in s.query(SourceFolder).all()}
         groups: dict[tuple[str, str], list[File]] = defaultdict(list)
         for f in s.query(File):
             groups[_bundle_key(f.path)].append(f)
@@ -101,35 +104,39 @@ def build_assets(sf: sessionmaker[Session]) -> dict[str, int]:
                 stats["created"] += 1
             for f in files:
                 f.asset_id = asset.id
-            _fill_asset(asset, media)
+            _fill_asset(asset, media, sources)
             stats["assets"] += 1
         s.flush()
-        # drop assets that lost all their files (files removed from disk)
+        # drop assets that lost all their files (files removed from disk or merged)
         live = {r[0] for r in s.query(File.asset_id).filter(File.asset_id.isnot(None)).distinct()}
-        for a in s.query(Asset):
-            if a.id not in live:
-                d = s.get(Description, a.id)
-                if d:
-                    s.delete(d)
-                s.delete(a)
-                stats["orphans_removed"] += 1
+        orphan_ids = [aid for (aid,) in s.query(Asset.id).all() if aid not in live]
+        for i in range(0, len(orphan_ids), 500):
+            chunk = orphan_ids[i : i + 500]
+            s.query(Description).filter(Description.asset_id.in_(chunk)).delete(
+                synchronize_session=False
+            )
+            s.query(Asset).filter(Asset.id.in_(chunk)).delete(synchronize_session=False)
+        stats["orphans_removed"] = len(orphan_ids)
         s.commit()
     return stats
 
 
-def _fill_asset(asset: Asset, media: list[File]) -> None:
+def _fill_asset(
+    asset: Asset, media: list[File], sources: dict[int, str] | None = None
+) -> None:
     metas = [(f, json.loads(f.meta_json or "{}")) for f in media]
     primary_file, primary = metas[0]
     asset.media_kind = "video" if primary_file.kind == "video" else "photo"
-    # date: the first member that has a real (non-mtime) date, else primary's fallback
+    # date: pick highest-confidence source (exif > quicktime > filename > path > mtime)
     best: tuple[Any, str] | None = None
+    src_map = sources or {}
     for f, m in metas:
-        dt, src = resolve_date(m, Path(f.path).name, f.mtime)
-        if src not in ("mtime", "filename"):
+        rd = normalize_rel_dir(f.path, src_map.get(f.source_id, ""))
+        dt, src = resolve_date(m, Path(f.path).name, f.mtime, rel_dir=rd)
+        if best is None or _DATE_RANK.get(src, 99) < _DATE_RANK.get(best[1], 99):
             best = (dt, src)
+        if best[1] == "exif":
             break
-        if best is None or (best[1] == "mtime" and src == "filename"):
-            best = (dt, src)
     assert best is not None
     asset.taken_at, asset.date_source = best
     asset.width = _num(primary, "SourceImageWidth", "ExifImageWidth", "ImageWidth")

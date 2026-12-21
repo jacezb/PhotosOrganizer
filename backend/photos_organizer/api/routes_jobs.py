@@ -38,6 +38,20 @@ def start_job(body: JobRequest, request: Request) -> dict[str, int]:
         raise HTTPException(404, f"Unknown job kind: {body.kind}") from None
 
 
+@router.post("/{job_id}/restart", status_code=202)
+def restart_job(job_id: int, request: Request) -> dict[str, object]:
+    r = _runner(request)
+    try:
+        new_id, kind = r.restart(job_id)
+    except KeyError:
+        raise HTTPException(404, "Job not found") from None
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from None
+    return {"id": new_id, "kind": kind, "restarted_from": job_id}
+
+
 @router.post("/{job_id}/{action}")
 def control_job(job_id: int, action: str, request: Request) -> dict[str, str]:
     r = _runner(request)

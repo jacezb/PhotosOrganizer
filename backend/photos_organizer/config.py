@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -11,10 +13,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 KEYRING_SERVICE = "photos-organizer"
 
-DEFAULT_TEMPLATE = (
-    '{year}/{month:02}/{country|"Unknown location"}/'
-    '{city|region|natural_area|"Other"}{" - " + landmark?}/{format}'
-)
+DEFAULT_TEMPLATE = '{event_name|city|region|natural_area|"Other"}'
+
+DEFAULT_FILENAME_TEMPLATE = "{date_compact}_{time_compact}_{country}_{city|event_name|place}_{orig_stem}"
 
 DEFAULT_FORMAT_MAP: dict[str, str] = {
     "jpeg": "JPG",
@@ -26,19 +27,48 @@ DEFAULT_FORMAT_MAP: dict[str, str] = {
 
 
 class GroupingSettings(BaseModel):
-    max_gap_hours: float = Field(3.0, description="New event group when the time gap exceeds this.")
-    camera_gap_minutes: float = Field(
-        30.0, description="Split when the camera changes and the gap exceeds this."
+    max_gap_days: float = Field(
+        3.0, description="Max day distance between consecutive photos in the same event group."
+    )
+    group_by_meaningful_folder: bool = Field(
+        True, description="Group photos sharing a meaningful ancestor source folder together."
+    )
+    use_event_start_date: bool = Field(
+        True,
+        description="Use the event group start date for {year}/{month} so multi-month trips stay in one folder.",
     )
     gps_split_km: float = Field(50.0, description="Split a group at GPS jumps larger than this.")
     propagation_window_hours: float = Field(
-        2.0, description="Max time distance for copying GPS to untagged photos."
+        72.0, description="Max time distance for copying GPS to untagged photos."
     )
 
 
+class DupKind(StrEnum):
+    EXACT_BINARY = "exact_binary"
+    DIFFERENT_FORMAT = "different_format"
+    DIFFERENT_RESOLUTION = "different_resolution"
+    GRAPHICAL_ADJUSTED = "graphical_adjusted"
+
+
 class DedupSettings(BaseModel):
-    duplicate_max_distance: int = Field(6, description="Max pHash Hamming distance for duplicates.")
-    similar_max_distance: int = Field(12, description="Max pHash Hamming distance for 'similar'.")
+    enabled_criteria: list[DupKind] = Field(
+        default_factory=lambda: [
+            DupKind.EXACT_BINARY,
+            DupKind.DIFFERENT_FORMAT,
+            DupKind.DIFFERENT_RESOLUTION,
+        ],
+        description="Which duplication criteria are active when grouping duplicates.",
+    )
+    phash_max_distance: int = Field(
+        10, description="Max pHash Hamming distance for candidate visual matches."
+    )
+    geometry_min_similarity: float = Field(
+        0.65,
+        description="Min ZNCC and edge correlation (rejects crops, flips, and different scenes).",
+    )
+    content_max_rgb_mae: float = Field(
+        12.0, description="Max 64x64 RGB MAE (0..255) for unedited format/resolution matches."
+    )
     aspect_tolerance: float = Field(0.02, description="Aspect ratio tolerance (rejects crops).")
 
 
@@ -63,6 +93,21 @@ class Settings(BaseSettings):
     port: int = Field(8765, description="Server port.")
     target_dir: Path | None = Field(None, description="Root folder of the new structure.")
     folder_template: str = Field(DEFAULT_TEMPLATE, description="Target folder template.")
+    rename_files: bool = Field(
+        False, description="Rename copied files using filename_template (originals untouched)."
+    )
+    filename_template: str = Field(
+        DEFAULT_FILENAME_TEMPLATE,
+        description="Filename pattern (without extension) when rename_files is enabled.",
+    )
+    use_source_path_context: bool = Field(
+        False,
+        description="Extract meaningful source-path folder labels via LLM for destination folders.",
+    )
+    source_path_position: Literal["before_format", "after_format"] = Field(
+        "before_format",
+        description="Where to place {source_context} when auto-appended to the template.",
+    )
     format_map: dict[str, str] = Field(
         default_factory=lambda: dict(DEFAULT_FORMAT_MAP),
         description="Extension (lower case) to {format} folder name; others upper-cased.",
@@ -88,3 +133,57 @@ def get_api_key(provider: str) -> str | None:
 
 def set_api_key(provider: str, key: str) -> None:
     keyring.set_password(KEYRING_SERVICE, provider, key)
+
+
+PERSISTED_SETTING_FIELDS: frozenset[str] = frozenset(
+    {
+        "target_dir",
+        "folder_template",
+        "rename_files",
+        "filename_template",
+        "use_source_path_context",
+        "source_path_position",
+        "format_map",
+        "grouping",
+        "dedup",
+        "llm",
+        "embedding_model",
+        "nominatim_enabled",
+    }
+)
+
+
+def settings_file_path(data_dir: Path) -> Path:
+    return data_dir / "settings.json"
+
+
+def save_persisted_settings(settings: Settings) -> Path:
+    """Persist user-configurable settings to ``<data_dir>/settings.json`` (no secrets)."""
+    path = settings_file_path(settings.data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = settings.model_dump(mode="json", include=set(PERSISTED_SETTING_FIELDS))
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return path
+
+
+def load_persisted_settings(base: Settings | None = None) -> Settings:
+    """Load persisted settings from ``<data_dir>/settings.json`` over *base* (or defaults)."""
+    s = base or Settings()
+    path = settings_file_path(s.data_dir)
+    if not path.is_file():
+        return s
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return s
+    if not isinstance(raw, dict):
+        return s
+    filtered = {k: v for k, v in raw.items() if k in PERSISTED_SETTING_FIELDS}
+    if not filtered:
+        return s
+    merged = s.model_dump()
+    merged.update(filtered)
+    try:
+        return Settings.model_validate(merged)
+    except ValueError:
+        return s

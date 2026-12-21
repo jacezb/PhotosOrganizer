@@ -82,3 +82,72 @@ def test_running_jobs_are_interrupted_after_restart(tmp_path: Path) -> None:
         s.commit()
     r = JobRunner(sf)  # simulates a new process
     assert r.snapshot()[0]["status"] == "interrupted"
+
+
+def test_restart_failed_interrupted_and_cancelled_jobs(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from photos_organizer.config import Settings
+    from photos_organizer.main import create_app
+
+    app = create_app(Settings(data_dir=tmp_path))
+    runner = app.state.runner
+    attempts = {"n": 0}
+
+    def flaky(ctx: JobContext) -> None:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("transient error")
+        ctx.report(1, 1, "ok")
+
+    runner.register("flaky", flaky)
+    client = TestClient(app)
+
+    first_id = runner.submit("flaky")
+    runner.wait(first_id)
+    assert status(runner, first_id)["status"] == "failed"
+
+    res = client.post(f"/api/jobs/{first_id}/restart")
+    assert res.status_code == 202
+    body = res.json()
+    assert body["kind"] == "flaky"
+    assert body["restarted_from"] == first_id
+    new_id = body["id"]
+    assert new_id != first_id
+    runner.wait(new_id)
+    assert status(runner, new_id)["status"] == "done"
+
+    # Restarting a done job returns 409
+    assert client.post(f"/api/jobs/{new_id}/restart").status_code == 409
+    # Restarting an unknown job returns 404
+    assert client.post("/api/jobs/99999/restart").status_code == 404
+
+
+def test_restart_rejected_when_same_kind_active(tmp_path: Path) -> None:
+    r = make_runner(tmp_path)
+    gate = threading.Event()
+    started = threading.Event()
+
+    def slow(ctx: JobContext) -> None:
+        started.set()
+        gate.wait(2)
+
+    r.register("slow", slow)
+    with r._sf() as s:
+        failed = Job(kind="slow", status="failed", error="boom")
+        s.add(failed)
+        s.commit()
+        failed_id = failed.id
+
+    running_id = r.submit("slow")
+    started.wait(2)
+    try:
+        try:
+            r.restart(failed_id)
+            raise AssertionError("Expected RuntimeError when same kind is active")
+        except RuntimeError:
+            pass
+    finally:
+        gate.set()
+        r.wait(running_id)
+

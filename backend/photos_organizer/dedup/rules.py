@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import BaseModel
 from sqlalchemy.orm import Session, sessionmaker
 
+from photos_organizer.config import DupKind
 from photos_organizer.db.models import Asset, DupGroup, DupRule, File
 from photos_organizer.scanning.fs import ext_of
+
+_LEGACY_KIND_MAP: dict[str, list[str]] = {
+    "exact": [DupKind.EXACT_BINARY.value],
+    "resized": [DupKind.DIFFERENT_FORMAT.value, DupKind.DIFFERENT_RESOLUTION.value],
+    "similar": [DupKind.GRAPHICAL_ADJUSTED.value],
+}
 
 DEFAULT_FORMAT_ORDER = [
     "pef",
@@ -47,11 +53,49 @@ class Criterion(StrEnum):
 
 class DupRuleConfig(BaseModel):
     name: str
-    applies_to: list[Literal["exact", "resized", "similar"]]
+    applies_to: list[DupKind]
     criteria: list[Criterion]
     auto_apply: bool = True
     preferred_formats: list[str] = DEFAULT_FORMAT_ORDER
     preferred_folders: list[str] = []
+
+
+def is_resolved(g: DupGroup) -> bool:
+    """Return True if the group has been resolved (including resolved with 0 kept)."""
+    return g.kept_asset_ids_json is not None or g.kept_asset_id is not None
+
+
+def get_kept_ids(g: DupGroup) -> set[int]:
+    """Return the set of kept asset IDs for a DupGroup (supports 0, 1, or multiple)."""
+    if g.kept_asset_ids_json is not None:
+        return {int(x) for x in json.loads(g.kept_asset_ids_json)}
+    if g.kept_asset_id is not None:
+        return {g.kept_asset_id}
+    return set()
+
+
+def excluded_duplicate_asset_ids(s: Session) -> set[int]:
+    """Return asset IDs in resolved duplicate groups that were NOT selected to keep."""
+    resolved_kept: dict[int, set[int]] = {}
+    for g in s.query(DupGroup).all():
+        if is_resolved(g):
+            resolved_kept[g.id] = get_kept_ids(g)
+    if not resolved_kept:
+        return set()
+    excluded: set[int] = set()
+    for aid, dgid in (
+        s.query(Asset.id, Asset.dup_group_id).filter(Asset.dup_group_id.isnot(None)).all()
+    ):
+        if dgid in resolved_kept and aid not in resolved_kept[dgid]:
+            excluded.add(aid)
+    return excluded
+
+
+def _expand_applies_to(raw: list[str]) -> set[str]:
+    out: set[str] = set()
+    for item in raw:
+        out.update(_LEGACY_KIND_MAP.get(item, [item]))
+    return out
 
 
 def _asset_score(
@@ -136,7 +180,7 @@ def apply_rules(sf: sessionmaker[Session], *, only_pending: bool = True) -> int:
                 (a, s.query(File).filter(File.asset_id == a.id).all()) for a in members_assets
             ]
             for r in rules:
-                applies = json.loads(r.applies_to)
+                applies = _expand_applies_to(json.loads(r.applies_to))
                 if grp.kind not in applies:
                     continue
                 raw_crit = json.loads(r.criteria)
@@ -149,7 +193,9 @@ def apply_rules(sf: sessionmaker[Session], *, only_pending: bool = True) -> int:
                     crit = [Criterion(c) for c in raw_crit]
                     fmts = DEFAULT_FORMAT_ORDER
                     folders = []
-                grp.kept_asset_id = suggest_keeper(members, crit, fmts, folders)
+                winner = suggest_keeper(members, crit, fmts, folders)
+                grp.kept_asset_id = winner
+                grp.kept_asset_ids_json = json.dumps([winner])
                 grp.status = "auto"
                 grp.rule_id = r.id
                 resolved += 1

@@ -2,11 +2,15 @@ import { Alert, Button, Group, Paper, Stack, Text, TextInput, Title } from "@man
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, type ResetStep } from "../api/client";
+import { FolderBrowserModal } from "../components/FolderBrowserModal";
+import { ResetConfirmModal } from "../components/ResetConfirmModal";
 
 export function SourcesPage() {
   const qc = useQueryClient();
   const [path, setPath] = useState("");
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<ResetStep | null>(null);
   const sources = useQuery({ queryKey: ["sources"], queryFn: api.listSources });
   const add = useMutation({
     mutationFn: api.addSource,
@@ -42,6 +46,9 @@ export function SourcesPage() {
             onChange={(e) => setPath(e.currentTarget.value)}
             style={{ flex: 1 }}
           />
+          <Button type="button" variant="default" onClick={() => setBrowseOpen(true)}>
+            Browse…
+          </Button>
           <Button type="submit" loading={add.isPending}>
             Add folder
           </Button>
@@ -62,6 +69,9 @@ export function SourcesPage() {
             onClick={() => scan.mutate(undefined, { onSuccess: () => nav("/jobs") })}
           >
             Scan all folders
+          </Button>
+          <Button variant="light" color="red" onClick={() => setResetStep("scan")}>
+            Reset scan
           </Button>
           <Text size="sm" c="dimmed">
             Reads metadata only; safe to repeat (only new or changed files are processed).
@@ -89,6 +99,14 @@ export function SourcesPage() {
           </Group>
         </Paper>
       ))}
+      <ResetConfirmModal step={resetStep} onClose={() => setResetStep(null)} />
+      <FolderBrowserModal
+        opened={browseOpen}
+        onClose={() => setBrowseOpen(false)}
+        onSelect={(selected) => setPath(selected)}
+        initialPath={path}
+        title="Select source folder"
+      />
     </Stack>
   );
 }

@@ -27,8 +27,11 @@ class DupGroup(Base):
     __tablename__ = "dup_group"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    kind: Mapped[str] = mapped_column(String(16))  # exact | resized | similar
+    kind: Mapped[str] = mapped_column(
+        String(32)
+    )  # exact_binary | different_format | different_resolution | graphical_adjusted
     kept_asset_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kept_asset_ids_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|auto|manual
     rule_id: Mapped[int | None] = mapped_column(ForeignKey("dup_rule.id"), nullable=True)
 
@@ -47,6 +50,7 @@ class EventGroup(Base):
     __tablename__ = "event_group"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     start: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     end: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     location_json: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -135,3 +139,13 @@ class GeocodeCache(Base):
 
     grid_key: Mapped[str] = mapped_column(String(32), primary_key=True)
     json: Mapped[str] = mapped_column(Text)
+
+
+class PathLabelCache(Base):
+    __tablename__ = "path_label_cache"
+
+    rel_dir: Mapped[str] = mapped_column(Text, primary_key=True)
+    label: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    origin: Mapped[str] = mapped_column(String(16), default="llm")  # llm | manual
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(64), nullable=True)

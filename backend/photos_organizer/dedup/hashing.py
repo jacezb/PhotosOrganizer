@@ -53,11 +53,14 @@ def compute_file_hashes(
             for f in s.query(File).filter(File.sha256.is_(None), File.kind != "sidecar")
         ]
     done = 0
+    if todo:
+        on_progress(0, len(todo))
     for fid, path in todo:
         checkpoint()
         try:
             digest = sha256_file(path)
         except OSError:
+            done += 1
             continue
         with sf() as s:
             row = s.get(File, fid)
@@ -65,7 +68,7 @@ def compute_file_hashes(
                 row.sha256 = digest
                 s.commit()
         done += 1
-        if done % 20 == 0 or done == len(todo):
+        if done % 5 == 0 or done == len(todo):
             on_progress(done, len(todo))
     return done
 
@@ -88,6 +91,8 @@ def compute_asset_perceptual_hashes(
                 todo.append((a.id, a.media_kind, [(f.path, f.kind) for f in files]))
 
     done = 0
+    if todo:
+        on_progress(0, len(todo))
     for aid, media_kind, candidates in todo:
         checkpoint()
         ph: bytes | None = None
@@ -114,6 +119,6 @@ def compute_asset_perceptual_hashes(
                     row.phash, row.dhash = ph, dh
                     s.commit()
         done += 1
-        if done % 20 == 0 or done == len(todo):
+        if done % 5 == 0 or done == len(todo):
             on_progress(done, len(todo))
     return done

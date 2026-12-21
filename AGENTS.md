@@ -11,7 +11,7 @@ with embeddings for text search, and copies files into a semantic folder structu
 ## Hard rules
 1. **Never modify, move or delete original files** in source folders. The app only reads them and copies into the target folder. (The optional "move originals to backup" action is explicit, confirmed, and only for hash-verified copies.)
 2. Never write into a source folder. Never commit secrets; API keys go to the OS keyring.
-3. Place names in folders are **English**. The `{format}` folder is always the **last** level.
+3. Place names in folders are **English**. Default organization creates one folder per Event group (`{event_name}`), with `{format}` available as an optional subfolder token.
 4. Every pipeline stage must be idempotent and resumable.
 5. Windows is the primary platform: handle long paths, forbidden characters and reserved names.
 
